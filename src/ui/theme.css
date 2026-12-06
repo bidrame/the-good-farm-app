@@ -313,28 +313,42 @@ a.bouton-lien { display: flex; align-items: center; justify-content: center; min
 a.bouton-lien.principal { background: var(--vert); border-color: var(--vert); color: var(--sur-vert); min-height: 54px; font-size: 17px; }
 
 /* La facture reste une feuille blanche, même en mode sombre : c'est ce qui sera imprimé. */
-.facture-doc { background: #fff; color: #1a1a1a; border-radius: 6px; padding: 22px 18px; box-shadow: var(--ombre); font-size: 13px; line-height: 1.4; font-family: Arial, Helvetica, sans-serif; }
-.fd-entete { display: flex; justify-content: space-between; gap: 12px; border-bottom: 3px solid #2f5d0f; padding-bottom: 10px; }
-.fd-nom { font-size: 20px; font-weight: 900; letter-spacing: 0.5px; color: #2f5d0f; text-transform: uppercase; }
-.fd-petit { font-size: 12px; color: #444; }
-.fd-titre { text-align: right; }
-.fd-mot { font-size: 22px; font-weight: 800; letter-spacing: 3px; color: #2f5d0f; }
-.fd-ids { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 12px; padding: 6px 0; border-bottom: 1px solid #ddd; }
-.fd-client { margin: 12px 0; padding: 8px 10px; border-left: 3px solid #2f5d0f; background: #f5f8f1; }
+.facture-doc { --fv: #2f5d0f; --fv-clair: #eef4e6; background: #fff; color: #1d1d1b; border-radius: 6px; padding: 24px 20px 14px; box-shadow: var(--ombre); font-size: 13px; line-height: 1.45; font-family: 'Helvetica Neue', Arial, sans-serif; display: flex; flex-direction: column; }
+.fd-entete { display: flex; justify-content: space-between; align-items: center; gap: 14px; }
+.fd-marque { display: flex; align-items: center; gap: 12px; }
+.fd-logo { width: 54px; height: 54px; border-radius: 12px; flex: none; }
+.fd-nom { font-size: 22px; font-weight: 800; letter-spacing: 0.4px; color: var(--fv); line-height: 1.1; }
+.fd-activites { font-size: 11.5px; color: #6b6b63; letter-spacing: 0.3px; }
+.fd-coord { text-align: right; font-size: 12px; color: #444; }
+.fd-bandeau { display: flex; justify-content: space-between; align-items: flex-end; margin: 16px 0 12px; padding: 12px 14px; background: var(--fv); color: #fff; border-radius: 8px; }
+.fd-mot { font-size: 12px; text-transform: uppercase; letter-spacing: 4px; opacity: 0.85; }
+.fd-numero { font-size: 20px; font-weight: 800; letter-spacing: 0.5px; }
+.fd-dates { display: flex; gap: 18px; text-align: right; }
+.fd-dates span { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; opacity: 0.8; }
+.fd-etiquette { font-size: 10.5px; text-transform: uppercase; letter-spacing: 1.2px; color: #7a7a70; margin-bottom: 2px; }
+.fd-petit { font-size: 12px; color: #555; }
+.fd-client { margin-bottom: 12px; padding: 10px 12px; border: 1px solid #e3e6dc; border-left: 4px solid var(--fv); border-radius: 6px; }
 .fd-client-nom { font-size: 16px; font-weight: 700; }
-.fd-table { width: 100%; border-collapse: collapse; margin-top: 6px; }
-.fd-table th { background: #2f5d0f; color: #fff; font-weight: 600; text-align: left; padding: 6px; font-size: 12px; }
-.fd-table td { padding: 6px; border-bottom: 1px solid #e3e3e3; vertical-align: top; }
-.fd-table .nb { text-align: right; white-space: nowrap; }
-.fd-table th:not(:first-child) { text-align: right; }
-.fd-table tfoot td { border-bottom: none; text-align: right; }
-.fd-total td { font-weight: 800; font-size: 14px; border-top: 2px solid #2f5d0f; }
-.fd-lettres { margin: 14px 0 6px; }
-.fd-signature { margin-top: 18px; display: flex; flex-direction: column; align-items: flex-end; text-align: right; break-inside: avoid; page-break-inside: avoid; }
-.fd-tampon { position: relative; display: flex; justify-content: center; align-items: center; min-height: 130px; width: 270px; max-width: 100%; }
+.fd-table { width: 100%; border-collapse: collapse; }
+.fd-table th { text-align: left; font-size: 10.5px; text-transform: uppercase; letter-spacing: 1px; color: var(--fv); border-bottom: 2px solid var(--fv); padding: 6px 6px; }
+.fd-table th:not(:first-child), .fd-table .nb { text-align: right; white-space: nowrap; }
+.fd-table td { padding: 8px 6px; border-bottom: 1px solid #ecece6; vertical-align: top; }
+.fd-table tbody tr:nth-child(even) td { background: #fafbf7; }
+.fd-bas { display: flex; gap: 14px; margin-top: 14px; align-items: flex-start; }
+.fd-lettres { flex: 1; padding: 10px 12px; background: var(--fv-clair); border-radius: 6px; font-weight: 600; }
+.fd-totaux { min-width: 190px; position: relative; }
+.fd-paye { position: absolute; right: calc(100% + 40px); top: 40px; pointer-events: none; }
+.fd-paye .tampon-paye { mix-blend-mode: multiply; opacity: 0.92; }
+.fd-totaux > div { display: flex; justify-content: space-between; gap: 12px; padding: 5px 2px; }
+.fd-total { border-top: 2px solid var(--fv); border-bottom: 2px solid var(--fv); font-size: 16px; color: var(--fv); }
+.fd-reste { font-weight: 700; }
+.fd-signature { position: relative; margin-top: 18px; align-self: flex-end; text-align: center; width: 230px; break-inside: avoid; page-break-inside: avoid; }
+.fd-tampon { position: relative; display: flex; justify-content: center; align-items: center; min-height: 175px; width: 230px; max-width: 100%; }
 .fd-tampon .cachet { mix-blend-mode: multiply; max-width: 100%; height: auto; }
-.fd-sig { position: absolute; right: -14px; bottom: -4px; }
-.fd-sig .signature { display: block; mix-blend-mode: multiply; transform: rotate(-4deg); }
+.fd-sig { position: absolute; left: 46%; top: 60%; transform: translate(-8%, -38%) rotate(-7deg); }
+.fd-sig .signature { display: block; mix-blend-mode: multiply; }
+.fd-merci { text-align: center; color: var(--fv); font-style: italic; margin: 14px 0 6px; }
+.fd-legal { border-top: 1px solid #e3e6dc; padding-top: 6px; text-align: center; font-size: 10.5px; color: #7a7a70; }
 
 @media print {
   @page { size: A4; margin: 14mm; }
@@ -342,7 +356,8 @@ a.bouton-lien.principal { background: var(--vert); border-color: var(--vert); co
   .sans-impression, nav, .bandeau-fixe, .entete-retour { display: none !important; }
   main { animation: none !important; }
   main.page-facture { padding: 0 !important; max-width: none !important; }
-  .facture-doc { box-shadow: none; border-radius: 0; padding: 0; font-size: 12.5px; }
-  .fd-table th, .fd-client { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-  .fd-tampon .cachet, .fd-sig .signature { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .facture-doc { box-shadow: none; border-radius: 0; padding: 0; font-size: 12.5px; min-height: 267mm; }
+  .fd-merci { margin-top: auto; }
+  .fd-bandeau, .fd-lettres, .fd-table td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .fd-tampon .cachet, .fd-sig .signature, .tampon-paye { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }

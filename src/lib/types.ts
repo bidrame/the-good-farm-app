@@ -227,6 +227,16 @@ export interface Facturation {
   conditions?: string | null
   /** Échéance par défaut, en jours après la date de facture. */
   delai_jours?: number | null
+  /** Afficher le logo de l'appli en tête de facture. */
+  logo?: boolean | null
+  /** Personnes qui établissent les factures, une par compte de l'appli (id du profil). */
+  emetteurs?: Emetteur[] | null
+}
+
+export interface Emetteur {
+  compte_id?: string | null
+  nom?: string | null
+  telephone?: string | null
 }
 
 export interface LigneFacture {
@@ -248,4 +258,8 @@ export interface Facture extends Audit {
   lignes: LigneFacture[]
   montant: number
   observation?: string | null
+  /** Nom et téléphone de celui qui a établi la facture, figés à la création. */
+  emetteur?: Emetteur | null
+  /** Tampon « PAYÉ » apposé sur la facture. */
+  tampon_paye?: boolean | null
 }
