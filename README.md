@@ -15,6 +15,13 @@ La spécification et le plan de construction ne sont pas dans ce dépôt public 
 Plus → **Export Excel** → **Exporter et partager** → choisir **Drive** et le dossier « The Good Farm ».
 L'accueil affiche un rappel si la dernière sauvegarde date de plus de 7 jours.
 
+## Factures
+
+Plus → **Factures**. La première fois : **Mes informations de facturation** (NINEA, RCCM, adresse, signature).
+Ces informations et la signature sont gardées dans Supabase (réservées aux deux comptes), jamais dans ce dépôt public.
+Une facture reprend les ventes non encore facturées d'un client sur une période ; le numéro (`TGF-AAAA-0001`) est donné par la base à l'envoi.
+**Imprimer / PDF** → « Enregistrer au format PDF », puis partager dans WhatsApp.
+
 ## Si l'appli n'affiche plus les données
 
 L'offre gratuite de Supabase met le projet en pause après 7 jours sans aucune utilisation (les données ne sont pas perdues).
@@ -34,7 +41,7 @@ Fichier `.env.local` (jamais commité) : voir `.env.example`.
 
 ### Mise en service (une fois)
 
-1. **Supabase** : créer le projet `the-good-farm`, désactiver les inscriptions (Authentication → Sign In / Providers → décocher « Allow new users to sign up »), créer les deux comptes, appliquer `supabase/migrations/*.sql` dans l'ordre, puis ajouter chaque compte dans la table `profils` (id du compte + prénom).
+1. **Supabase** : créer le projet `the-good-farm`, désactiver les inscriptions (Authentication → Sign In / Providers → décocher « Allow new users to sign up »), créer les deux comptes, appliquer `supabase/migrations/*.sql` dans l'ordre (dont `0017_factures.sql` pour la facturation), puis ajouter chaque compte dans la table `profils` (id du compte + prénom).
 2. **Reprise de l'historique** :
    ```bash
    npx tsx scripts/import/proposerFusions.ts chemin/vers/classeur.xlsx   # crée import/fusions.csv

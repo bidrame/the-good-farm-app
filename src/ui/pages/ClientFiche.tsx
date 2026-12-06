@@ -115,6 +115,12 @@ export function ClientFiche() {
         </a>
       )}
 
+      {ventes.length > 0 && (
+        <Link className="carte" style={{ display: 'block', textAlign: 'center', color: 'var(--vert)', fontWeight: 600 }} to={`/factures/nouvelle?client=${c.id}`}>
+          Faire une facture
+        </Link>
+      )}
+
       <TelephoneFiche key={c.id} c={c} />
 
       <h2>Historique</h2>

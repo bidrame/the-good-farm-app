@@ -15,6 +15,7 @@ export const RUBRIQUES: [string, Lien[]][] = [
   ['L’argent', [
     ['/clients', 'client', 'Clients et crédits', 'Qui doit combien, paiements, rappels'],
     ['/fournisseurs', 'fournisseur', 'Fournisseurs et dettes', 'Ce qu’il reste à payer, depuis quand'],
+    ['/factures', 'facture', 'Factures', 'Factures avec NINEA, cachet et signature'],
     ['/couts', 'couts', 'Prix de revient', 'Ce que coûte un plateau, marge par mois'],
     ['/rapports', 'rapports', 'Rapports', 'Bilans, produits, clients, dépenses'],
   ]],

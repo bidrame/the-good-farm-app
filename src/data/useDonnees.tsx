@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import type { Bande, Client, Mortalite, Ouvrier, Paiement, Ponte, Produit, Ramassage, Recensement, Reglages, Transaction } from '../lib/types'
+import type { Bande, Client, Facture, Mortalite, Ouvrier, Paiement, Ponte, Produit, Ramassage, Recensement, Reglages, Transaction } from '../lib/types'
 import { abandonner, enAttente as compterEnAttente, lister, listerRejetees, reessayer, type NomTable, type Rejetee } from './fileAttente'
 import { lireInstantane, sauverInstantane } from './instantane'
 import { creerRafraichisseur } from './rafraichisseur'
@@ -20,12 +20,13 @@ export type Donnees = {
   recensements: Recensement[]
   mortalites: Mortalite[]
   ramassages: Ramassage[]
+  factures: Facture[]
   profils: Profil[]
   reglages: (Reglages & { id: number })[]
 }
 
 export const DONNEES_VIDES: Donnees = {
-  clients: [], produits: [], ouvriers: [], transactions: [], paiements: [], bandes: [], ponte: [], recensements: [], mortalites: [], ramassages: [], profils: [], reglages: [],
+  clients: [], produits: [], ouvriers: [], transactions: [], paiements: [], bandes: [], ponte: [], recensements: [], mortalites: [], ramassages: [], factures: [], profils: [], reglages: [],
 }
 
 export type ContexteDonnees = Donnees & {
@@ -46,6 +47,7 @@ export type Actions = Pick<ContexteDonnees, 'enregistrer' | 'supprimer' | 'resta
 const Contexte = createContext<ContexteDonnees | null>(null)
 
 const TABLES = Object.keys(DONNEES_VIDES) as (keyof Donnees)[]
+const FACULTATIVES = new Set<keyof Donnees>(['factures'])
 const INTERVALLE_SYNCHRO_MS = 30_000
 
 export function DonneesProvider({ children }: { children: ReactNode }) {
@@ -65,7 +67,8 @@ export function DonneesProvider({ children }: { children: ReactNode }) {
   const rafraichir = useMemo(() => {
     const charger = async () => {
       await synchroniser()
-      const lus = await Promise.all(TABLES.map((t) => chargerTout(supabase, t)))
+      // Une table encore absente (migration pas appliquée) ne doit pas bloquer toute l'appli.
+      const lus = await Promise.all(TABLES.map((t) => (FACULTATIVES.has(t) ? chargerTout(supabase, t).catch(() => []) : chargerTout(supabase, t))))
       return Object.fromEntries(TABLES.map((t, i) => [t, lus[i]])) as unknown as Donnees
     }
     const unique = creerRafraichisseur(charger, (d) => {

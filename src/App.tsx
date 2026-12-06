@@ -18,6 +18,7 @@ import { Connexion } from './ui/pages/Connexion'
 import { Corbeille } from './ui/pages/Corbeille'
 import { Couts } from './ui/pages/Couts'
 import { Export } from './ui/pages/Export'
+import { FactureFiche, FacturationReglages, Factures, NouvelleFacture } from './ui/pages/Factures'
 import { FournisseurFiche } from './ui/pages/FournisseurFiche'
 import { Fournisseurs } from './ui/pages/Fournisseurs'
 import { Historique } from './ui/pages/Historique'
@@ -51,7 +52,7 @@ function resumer(table: string, ligne: Record<string, unknown>): string {
 
 const NOM_TABLE: Record<string, string> = {
   transactions: 'vente ou dépense', paiements: 'paiement', ponte: 'ponte', bandes: 'bande', clients: 'client',
-  produits: 'produit', ouvriers: 'ouvrier', reglages: 'réglages', profils: 'profil', recensements: 'recomptage', mortalites: 'mortalité', ramassages: 'livraison',
+  produits: 'produit', ouvriers: 'ouvrier', reglages: 'réglages', profils: 'profil', recensements: 'recomptage', mortalites: 'mortalité', ramassages: 'livraison', factures: 'facture',
 }
 
 function BandeauEtat() {
@@ -149,6 +150,10 @@ export function Pages() {
         <Route path="/clients/:id" element={<ClientFiche />} />
         <Route path="/fournisseurs" element={<Fournisseurs />} />
         <Route path="/fournisseurs/:id" element={<FournisseurFiche />} />
+        <Route path="/factures" element={<Factures />} />
+        <Route path="/factures/nouvelle" element={<NouvelleFacture />} />
+        <Route path="/factures/reglages" element={<FacturationReglages />} />
+        <Route path="/factures/:id" element={<FactureFiche />} />
         <Route path="/rapports" element={<Rapports />} />
         <Route path="/historique" element={<Historique />} />
         <Route path="/corbeille" element={<Corbeille />} />

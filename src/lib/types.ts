@@ -196,4 +196,56 @@ export interface Reglages {
   couts_exclus?: string[] | null
   /** Produits de dépense comptés comme coûts directs dans la marge brute. */
   couts_directs?: string[] | null
+  /** Identité imprimée sur les factures (NINEA, RCCM…) et signature du gérant. */
+  facturation?: Facturation | null
+}
+
+/** Ce qui figure en tête et en pied des factures. Gardé dans la base, jamais dans le code. */
+export interface Facturation {
+  nom_commercial?: string | null
+  sigle?: string | null
+  /** Exploitant (entreprise individuelle) ou raison sociale. */
+  exploitant?: string | null
+  forme_juridique?: string | null
+  activites?: string | null
+  adresse?: string | null
+  ville?: string | null
+  /** Adresse courte gravée sur le cachet (sinon adresse – ville). */
+  adresse_cachet?: string | null
+  telephone?: string | null
+  email?: string | null
+  ninea?: string | null
+  rccm?: string | null
+  /** Nom et qualité de celui qui signe. */
+  signataire?: string | null
+  qualite_signataire?: string | null
+  /** Image de la signature : SVG (texte) ou image en data URL. */
+  signature?: string | null
+  /** Encre du cachet (code couleur). */
+  couleur_cachet?: string | null
+  mention_tva?: string | null
+  conditions?: string | null
+  /** Échéance par défaut, en jours après la date de facture. */
+  delai_jours?: number | null
+}
+
+export interface LigneFacture {
+  designation: string
+  quantite: number
+  unite?: string | null
+  prix_unitaire: number
+  /** Vente d'origine, pour ne pas la facturer deux fois et suivre son paiement. */
+  transaction_id?: string | null
+}
+
+export interface Facture extends Audit {
+  id: string
+  /** Donné par la base à l'enregistrement : absent tant que la facture attend l'envoi. */
+  numero?: string | null
+  date: DateISO
+  echeance?: DateISO | null
+  client_id: string
+  lignes: LigneFacture[]
+  montant: number
+  observation?: string | null
 }
