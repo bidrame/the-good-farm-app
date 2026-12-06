@@ -128,6 +128,10 @@ export function NouvelleFacture() {
   const [libres, setLibres] = useState<LigneLibre[]>([])
   const [observation, setObservation] = useState('')
   const [tamponPaye, setTamponPaye] = useState<boolean | null>(null)
+  const [nomFacture, setNomFacture] = useState<string | null>(null)
+  const client = clients.find((c) => c.id === clientId)
+  const nomPropose = client ? client.nom_facture || client.nom : ''
+  const nomImprime = (nomFacture ?? nomPropose).trim()
   const [erreur, setErreur] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
   const [id] = useState(() => crypto.randomUUID())
@@ -171,10 +175,14 @@ export function NouvelleFacture() {
     if (incomplete) return setErreur('Complétez chaque produit vendu (produit, calibre, quantité, prix) ou retirez-le')
     if (tel.replace(/\D/g, '').length < 9) return setErreur('Indiquez le numéro de téléphone à mettre sur la facture')
     if (tamponPaye === null) return setErreur('Dites s’il faut mettre le tampon PAYÉ')
+    if (!nomImprime) return setErreur('Indiquez le nom du client à mettre sur la facture')
     setEnCours(true)
     try {
+      // Nom corrigé : gardé sur la fiche du client pour les prochaines factures.
+      if (client && nomImprime !== (client.nom_facture || client.nom))
+        await enregistrer('clients', { ...client, nom_facture: nomImprime === client.nom ? null : nomImprime } as unknown as Record<string, unknown>)
       for (const t of nouvellesVentes) await enregistrer('transactions', t as unknown as Record<string, unknown>)
-      await enregistrer('factures', { id, date, client_id: clientId, lignes, montant: total, observation: observation.trim() || null, emetteur: { telephone: tel.trim() }, tampon_paye: tamponPaye === true })
+      await enregistrer('factures', { id, date, client_id: clientId, lignes, montant: total, observation: observation.trim() || null, emetteur: { telephone: tel.trim() }, tampon_paye: tamponPaye === true, client_nom: nomImprime })
       naviguer(`/factures/${id}`, { replace: true })
     } finally {
       setEnCours(false)
@@ -190,8 +198,13 @@ export function NouvelleFacture() {
         </div>
       )}
       <div className="carte">
-        <ChampClient libelle="Client" clients={clients} valeur={clientId} onChange={(v) => { setClientId(v); setExclues(new Set()); setErreur(null) }}
+        <ChampClient libelle="Client" clients={clients} valeur={clientId} onChange={(v) => { setClientId(v); setExclues(new Set()); setNomFacture(null); setErreur(null) }}
           onAjouter={async (nom) => setClientId(String(await enregistrer('clients', { nom })))} />
+        {client && (
+          <label>Nom sur la facture (à compléter si besoin)
+            <input value={nomFacture ?? nomPropose} placeholder="Nom complet, entreprise…" onChange={(e) => { setNomFacture(e.target.value); setErreur(null) }} />
+          </label>
+        )}
         <div className="puces" role="group" aria-label="Période" style={{ marginBottom: 8 }}>
           {([['Ce mois', debutDuMois(jour), jour], ['Mois dernier', debutDuMois(moisPrecedent(jour)), finDuMois(moisPrecedent(jour))], ['Toutes les ventes', '2023-01-01', jour]] as const).map(([l, d, a]) => (
             <button key={l} type="button" className={du === d && au === a ? 'choisi' : ''} onClick={() => { setDu(d); setAu(a) }}>{l}</button>
@@ -291,7 +304,7 @@ export function NouvelleFacture() {
 /* ------------------------------------------------------------------ Document */
 
 export function DocumentFacture({ facture, facturation, client, regle }: {
-  facture: Facture; facturation: Facturation; client: { nom: string; telephone?: string | null } | undefined; regle: number
+  facture: Facture; facturation: Facturation; client: { nom: string; nom_facture?: string | null; telephone?: string | null } | undefined; regle: number
 }) {
   const f = facturation
   const e = facture.emetteur
@@ -328,7 +341,7 @@ export function DocumentFacture({ facture, facturation, client, regle }: {
 
       <section className="fd-client">
         <div className="fd-etiquette">Facturé à</div>
-        <div className="fd-client-nom">{client?.nom ?? '?'}</div>
+        <div className="fd-client-nom">{facture.client_nom || client?.nom_facture || client?.nom || '?'}</div>
         {client?.telephone && <div className="fd-petit">Tél. {client.telephone}</div>}
       </section>
 
@@ -387,12 +400,13 @@ export function FactureFiche() {
   const facturation = useFacturation()
   const naviguer = useNavigate()
   const [aSupprimer, setASupprimer] = useState(false)
+  const [nomCorrige, setNomCorrige] = useState<string | null>(null)
   const facture = factures.find((f) => f.id === id && !f.supprime_le)
   if (!facture) return <main><p>Facture introuvable.</p><Link to="/factures">Retour aux factures</Link></main>
   const client = clients.find((c) => c.id === facture.client_id)
   const regle = dejaRegle(facture, transactions)
   const texte = encodeURIComponent(
-    `Bonjour ${client?.nom ?? ''}, voici votre facture ${facture.numero ?? ''} du ${formatDate(facture.date)} de ${formatFCFA(facture.montant).replace(/ F$/, ' FCFA')}` +
+    `Bonjour ${facture.client_nom || client?.nom || ''}, voici votre facture ${facture.numero ?? ''} du ${formatDate(facture.date)} de ${formatFCFA(facture.montant).replace(/ F$/, ' FCFA')}` +
     `. ${facturation.nom_commercial ?? ''}`,
   )
   let tel = (client?.telephone ?? '').replace(/\D/g, '')
@@ -413,6 +427,22 @@ export function FactureFiche() {
       <DocumentFacture facture={facture} facturation={facturation} client={client} regle={regle} />
 
       <div className="sans-impression" style={{ marginTop: 16 }}>
+        {nomCorrige === null ? (
+          <button onClick={() => setNomCorrige(facture.client_nom || client?.nom_facture || client?.nom || '')} style={{ width: '100%', marginBottom: 8 }}>Corriger le nom du client</button>
+        ) : (
+          <div className="carte">
+            <label>Nom sur la facture<input value={nomCorrige} onChange={(e) => setNomCorrige(e.target.value)} /></label>
+            <div className="grille2">
+              <button onClick={() => setNomCorrige(null)}>Annuler</button>
+              <button className="principal" style={{ minHeight: 48 }} disabled={!nomCorrige.trim()} onClick={async () => {
+                const nom = nomCorrige.trim()
+                await enregistrer('factures', { ...facture, client_nom: nom })
+                if (client && nom !== (client.nom_facture || client.nom)) await enregistrer('clients', { ...client, nom_facture: nom === client.nom ? null : nom } as unknown as Record<string, unknown>)
+                setNomCorrige(null)
+              }}>Enregistrer</button>
+            </div>
+          </div>
+        )}
         <button onClick={() => enregistrer('factures', { ...facture, tampon_paye: !facture.tampon_paye })} style={{ width: '100%', marginBottom: 8 }}>
           {facture.tampon_paye ? 'Retirer le tampon PAYÉ' : 'Mettre le tampon PAYÉ'}
         </button>
