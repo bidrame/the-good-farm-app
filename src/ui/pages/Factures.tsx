@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import { facturePdf, numeroWhatsApp, telecharger } from '../../lib/pdfFacture'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useDonnees } from '../../data/useDonnees'
 import {
@@ -402,6 +403,19 @@ export function FactureFiche() {
   const [aSupprimer, setASupprimer] = useState(false)
   const [nomCorrige, setNomCorrige] = useState<string | null>(null)
   const facture = factures.find((f) => f.id === id && !f.supprime_le)
+  const doc = useRef<HTMLDivElement>(null)
+  const pdf = useRef<{ cle: string; fichier: Promise<File> } | null>(null)
+  const [envoi, setEnvoi] = useState<'pret' | 'prepare' | 'erreur' | 'relancer'>('pret')
+  // Le PDF est préparé à l'avance : le partage doit partir dans la foulée du toucher, sinon le téléphone le refuse.
+  const cle = facture ? JSON.stringify([facture.numero, facture.client_nom, facture.tampon_paye, facture.montant, facture.lignes.length, facturation.signature?.length]) : ''
+  useEffect(() => {
+    if (!facture?.numero || !doc.current) return
+    const minuteur = window.setTimeout(() => {
+      if (doc.current) pdf.current = { cle, fichier: facturePdf(doc.current.firstElementChild as HTMLElement, `Facture ${facture.numero}.pdf`) }
+      pdf.current?.fichier.catch(() => { pdf.current = null })
+    }, 700)
+    return () => window.clearTimeout(minuteur)
+  }, [cle, facture?.numero])
   if (!facture) return <main><p>Facture introuvable.</p><Link to="/factures">Retour aux factures</Link></main>
   const client = clients.find((c) => c.id === facture.client_id)
   const regle = dejaRegle(facture, transactions)
@@ -409,8 +423,33 @@ export function FactureFiche() {
     `Bonjour ${facture.client_nom || client?.nom || ''}, voici votre facture ${facture.numero ?? ''} du ${formatDate(facture.date)} de ${formatFCFA(facture.montant).replace(/ F$/, ' FCFA')}` +
     `. ${facturation.nom_commercial ?? ''}`,
   )
-  let tel = (client?.telephone ?? '').replace(/\D/g, '')
-  if (tel && !tel.startsWith('221')) tel = `221${tel}`
+  const tel = numeroWhatsApp(client?.telephone)
+  const message = decodeURIComponent(texte)
+
+  async function envoyerWhatsApp() {
+    if (!facture?.numero || !doc.current) return
+    setEnvoi('prepare')
+    try {
+      if (!pdf.current || pdf.current.cle !== cle) pdf.current = { cle, fichier: facturePdf(doc.current.firstElementChild as HTMLElement, `Facture ${facture.numero}.pdf`) }
+      const fichier = await pdf.current.fichier
+      if (navigator.canShare?.({ files: [fichier] })) {
+        try {
+          await navigator.share({ files: [fichier], text: message, title: `Facture ${facture.numero}` })
+        } catch (e) {
+          // Partage refusé faute d'un toucher récent : le PDF est prêt, un second toucher suffit.
+          if ((e as Error).name === 'NotAllowedError') return setEnvoi('relancer')
+          if ((e as Error).name !== 'AbortError') throw e
+        }
+      } else {
+        // Sans partage de fichiers (ordinateur) : le PDF est téléchargé et WhatsApp s'ouvre avec le message.
+        telecharger(fichier)
+        window.open(`https://wa.me/${tel}?text=${texte}`, '_blank', 'noopener')
+      }
+      setEnvoi('pret')
+    } catch {
+      setEnvoi('erreur')
+    }
+  }
 
   return (
     <main className="page-facture">
@@ -419,12 +458,20 @@ export function FactureFiche() {
         {!facture.numero && <p className="discret">Le numéro est donné par le serveur dès l’envoi. Imprimez la facture une fois le numéro affiché.</p>}
         <div className="grille2" style={{ marginBottom: 10 }}>
           <button className="principal" onClick={() => window.print()} disabled={!facture.numero}>Imprimer / PDF</button>
-          <a className="bouton-lien" href={`https://wa.me/${tel}?text=${texte}`} target="_blank" rel="noreferrer">Message WhatsApp</a>
+          <button className="bouton-whatsapp" onClick={envoyerWhatsApp} disabled={!facture.numero || envoi === 'prepare'}>
+            {envoi === 'prepare' ? 'Préparation…' : envoi === 'relancer' ? 'Toucher pour envoyer' : 'Envoyer par WhatsApp'}
+          </button>
         </div>
-        <p className="discret">Pour envoyer le PDF : « Imprimer / PDF », choisir « Enregistrer au format PDF », puis le partager dans WhatsApp.</p>
+        {envoi === 'relancer' && <p className="discret" role="status">Le PDF est prêt : touchez encore « Toucher pour envoyer », puis choisissez WhatsApp.</p>}
+        {envoi === 'erreur' && (
+          <p className="erreur" role="alert">
+            Le PDF n’a pas pu être préparé. <a href={`https://wa.me/${tel}?text=${texte}`} target="_blank" rel="noreferrer">Envoyer seulement le message</a>, ou utilisez « Imprimer / PDF ».
+          </p>
+        )}
+        <p className="discret">« Envoyer par WhatsApp » joint la facture en PDF : choisissez WhatsApp puis le contact.</p>
       </div>
 
-      <DocumentFacture facture={facture} facturation={facturation} client={client} regle={regle} />
+      <div ref={doc}><DocumentFacture facture={facture} facturation={facturation} client={client} regle={regle} /></div>
 
       <div className="sans-impression" style={{ marginTop: 16 }}>
         {nomCorrige === null ? (
