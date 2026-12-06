@@ -35,7 +35,8 @@ describe('Factures', () => {
     expect(within(ventes).getAllByRole('checkbox')).toHaveLength(2)
     await u.click(within(ventes).getAllByRole('checkbox')[1])
     expect(esp(screen.getByTestId('total-facture').textContent)).toBe('11 000 F')
-    await u.click(screen.getByRole('button', { name: 'Ajouter une ligne' }))
+    await u.click(screen.getByRole('button', { name: 'Ajouter un produit' }))
+    await u.click(screen.getByRole('button', { name: 'Autre…' }))
     await u.type(screen.getByLabelText('Désignation'), 'Livraison')
     await u.type(screen.getByLabelText('Prix unitaire'), '2000')
     expect(esp(screen.getByTestId('total-facture').textContent)).toBe('13 000 F')
@@ -71,6 +72,60 @@ describe('Factures', () => {
     expect(within(doc).getByRole('img', { name: 'Cachet FERME TEST' })).toBeInTheDocument()
     expect(within(doc).getByRole('img', { name: 'Signature' })).toHaveAttribute('src', expect.stringMatching(/^data:image\/svg\+xml/))
     expect(screen.getByRole('button', { name: 'Imprimer / PDF' })).toBeEnabled()
+  })
+
+  it('ajoute un produit de la liste avec son calibre, et l’enregistre comme vente', async () => {
+    const { u, enregistrer } = afficher('/factures/nouvelle?client=c-dame')
+    await u.click(screen.getByRole('button', { name: 'Ajouter un produit' }))
+    const ligne = screen.getByRole('group', { name: 'Produit 1' })
+    await u.click(within(ligne).getByRole('button', { name: 'Œufs' }))
+    expect(within(ligne).getByLabelText('Prix unitaire')).toHaveValue('2200')
+    await u.click(within(ligne).getByRole('button', { name: 'Gros' }))
+    await u.clear(within(ligne).getByLabelText('Quantité (plateaux)'))
+    await u.type(within(ligne).getByLabelText('Quantité (plateaux)'), '10')
+    await u.type(screen.getByLabelText(/Votre numéro de téléphone/), '77 000 00 02')
+    await u.click(within(screen.getByRole('group', { name: /tampon/ })).getByRole('button', { name: 'Non' }))
+    await u.click(screen.getByRole('button', { name: 'Créer la facture' }))
+    expect(enregistrer).toHaveBeenCalledWith('transactions', expect.objectContaining({
+      type: 'vente', client_id: 'c-dame', produit_id: 'p-oeufs', calibre: 'gros', quantite: 10, prix_unitaire: 2200, montant: 22000, montant_paye: 0,
+    }))
+    const facture = enregistrer.mock.calls.find((c) => c[0] === 'factures')![1] as { lignes: { designation: string; transaction_id: string }[] }
+    expect(facture.lignes.at(-1)!.designation).toMatch(/^Œufs \(gros\)/)
+  })
+
+  it('complète le nom du client pour la facture et le garde sur sa fiche', async () => {
+    const { u, enregistrer } = afficher('/factures/nouvelle?client=c-dame')
+    const champ = screen.getByLabelText(/Nom sur la facture/)
+    expect(champ).toHaveValue('Dame')
+    await u.clear(champ)
+    await u.type(champ, 'Dame Diop, Boutique Keur Dame')
+    await u.click(screen.getByRole('button', { name: 'Toutes les ventes' }))
+    await u.type(screen.getByLabelText(/Votre numéro de téléphone/), '77 000 00 02')
+    await u.click(within(screen.getByRole('group', { name: /tampon/ })).getByRole('button', { name: 'Non' }))
+    await u.click(screen.getByRole('button', { name: 'Créer la facture' }))
+    expect(enregistrer).toHaveBeenCalledWith('clients', expect.objectContaining({ id: 'c-dame', nom: 'Dame', nom_facture: 'Dame Diop, Boutique Keur Dame' }))
+    expect(enregistrer).toHaveBeenCalledWith('factures', expect.objectContaining({ client_nom: 'Dame Diop, Boutique Keur Dame' }))
+  })
+
+  it('corrige le nom du client sur une facture existante', async () => {
+    const { u, enregistrer } = afficher('/factures/f1', {
+      factures: [{ id: 'f1', numero: 'TGF-2026-0007', date: '2026-10-21', client_id: 'c-dame', montant: 0, lignes: [] }],
+    })
+    await u.click(screen.getByRole('button', { name: 'Corriger le nom du client' }))
+    await u.type(screen.getByLabelText('Nom sur la facture'), ' Diop')
+    await u.click(screen.getByRole('button', { name: 'Enregistrer' }))
+    expect(enregistrer).toHaveBeenCalledWith('factures', expect.objectContaining({ id: 'f1', numero: 'TGF-2026-0007', client_nom: 'Dame Diop' }))
+  })
+
+  it('refuse un produit incomplet', async () => {
+    const { u, enregistrer } = afficher('/factures/nouvelle?client=c-dame')
+    await u.click(screen.getByRole('button', { name: 'Ajouter un produit' }))
+    await u.click(within(screen.getByRole('group', { name: 'Produit 1' })).getByRole('button', { name: 'Œufs' }))
+    await u.type(screen.getByLabelText(/Votre numéro de téléphone/), '77 000 00 02')
+    await u.click(within(screen.getByRole('group', { name: /tampon/ })).getByRole('button', { name: 'Non' }))
+    await u.click(screen.getByRole('button', { name: 'Créer la facture' }))
+    expect(screen.getByRole('alert')).toHaveTextContent('Complétez chaque produit')
+    expect(enregistrer).not.toHaveBeenCalled()
   })
 
   it('propose d’anciennes ventes et le numéro déjà utilisé', async () => {

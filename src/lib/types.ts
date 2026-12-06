@@ -16,6 +16,8 @@ export interface Client extends Audit {
   nom: string
   telephone?: string | null
   notes?: string | null
+  /** Nom complet à imprimer sur les factures (sinon le nom court). */
+  nom_facture?: string | null
 }
 
 export type Unite = 'plaque' | 'unite' | 'kg' | 'forfait' | 'autre'
@@ -260,6 +262,8 @@ export interface Facture extends Audit {
   observation?: string | null
   /** Nom et téléphone de celui qui a établi la facture, figés à la création. */
   emetteur?: Emetteur | null
+  /** Nom du client imprimé sur la facture (figé à la création, corrigeable). */
+  client_nom?: string | null
   /** Tampon « PAYÉ » apposé sur la facture. */
   tampon_paye?: boolean | null
 }

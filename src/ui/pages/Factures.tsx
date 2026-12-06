@@ -5,7 +5,10 @@ import {
   dejaRegle, enLettres, infosManquantes, ligneDepuisVente, totalFacture, totalLigne, ventesFacturables,
 } from '../../lib/calculs/factures'
 import { ajouterJours, aujourdhui, formatDate, formatFCFA, parseMontant } from '../../lib/format'
-import type { Facture, Facturation, LigneFacture } from '../../lib/types'
+import type { Calibre, Facture, Facturation, LigneFacture, Transaction } from '../../lib/types'
+import { CALIBRES, NOM_CALIBRE } from '../../lib/calculs/calibres'
+import { OEUFS_PAR_PLATEAU, estProduitOeufs } from '../../lib/calculs/oeufs'
+import { produitsFrequents } from '../composants/BoutonsProduits'
 import { supabase } from '../../data/supabase'
 import { Cachet, ENCRE_DEFAUT, Signature, TamponPaye } from '../composants/Cachet'
 import { ChampClient } from '../composants/ChampClient'
@@ -66,6 +69,7 @@ export function Factures() {
         </div>
       )}
       <Link to="/factures/nouvelle" className="bouton-lien principal">Nouvelle facture</Link>
+      <Link to="/ventes" className="bouton-lien" style={{ marginTop: 8 }}>Facturer depuis la liste des ventes</Link>
       <Link to="/factures/reglages" className="carte lien-carte" style={{ marginTop: 10 }}>
         <span><strong>Mes informations de facturation</strong><span className="discret" style={{ display: 'block' }}>NINEA, RCCM, adresse, cachet, signature</span></span>
       </Link>
@@ -90,7 +94,9 @@ export function Factures() {
 
 /* ------------------------------------------------------------------ Création */
 
-type LigneLibre = { designation: string; quantite: string; prix: string }
+/** Produit ajouté à la main : choisi dans la liste des produits (ou « Autre », en texte libre). */
+type LigneLibre = { cle: string; produit_id: string | null; calibre: Calibre | null; designation: string; quantite: string; prix: string }
+const nouvelleLigne = (): LigneLibre => ({ cle: crypto.randomUUID(), produit_id: null, calibre: null, designation: '', quantite: '1', prix: '' })
 
 export function NouvelleFacture() {
   const { clients, transactions, produits, factures, enregistrer } = useDonnees()
@@ -99,7 +105,15 @@ export function NouvelleFacture() {
   const [params] = useSearchParams()
   const jour = aujourdhui()
   const [clientId, setClientId] = useState<string | null>(params.get('client'))
-  const [du, setDu] = useState(debutDuMois(jour))
+  // Depuis la liste des ventes : ?ventes=id1,id2 → seules ces ventes sont cochées, la période les couvre.
+  const [preselection] = useState(() => {
+    const ids = params.get('ventes')?.split(',').filter(Boolean) ?? []
+    return ids.length ? new Set(ids) : null
+  })
+  const [du, setDu] = useState(() => {
+    const dates = transactions.filter((t) => preselection?.has(t.id)).map((t) => t.date).sort()
+    return dates[0] ?? debutDuMois(jour)
+  })
   const [au, setAu] = useState(jour)
   const [date, setDate] = useState(jour)
   const compteId = useCompteId()
@@ -109,20 +123,44 @@ export function NouvelleFacture() {
   const proposition = (derniere.find((x) => compteId && x.cree_par === compteId) ?? derniere[0])?.emetteur?.telephone ?? ''
   const [telephone, setTelephone] = useState<string | null>(null)
   const tel = telephone ?? proposition
-  const [exclues, setExclues] = useState<Set<string>>(new Set())
+  const [exclues, setExclues] = useState<Set<string>>(() =>
+    preselection && clientId ? new Set(ventesFacturables(clientId, '0000-01-01', jour, transactions, factures).filter((t) => !preselection.has(t.id)).map((t) => t.id)) : new Set())
   const [libres, setLibres] = useState<LigneLibre[]>([])
   const [observation, setObservation] = useState('')
   const [tamponPaye, setTamponPaye] = useState<boolean | null>(null)
+  const [nomFacture, setNomFacture] = useState<string | null>(null)
+  const client = clients.find((c) => c.id === clientId)
+  const nomPropose = client ? client.nom_facture || client.nom : ''
+  const nomImprime = (nomFacture ?? nomPropose).trim()
   const [erreur, setErreur] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
   const [id] = useState(() => crypto.randomUUID())
 
   const ventes = useMemo(() => (clientId ? ventesFacturables(clientId, du, au, transactions, factures) : []), [clientId, du, au, transactions, factures])
+  const aVendre = produitsFrequents(produits, transactions, 'vente')
+  // Prix proposé : dernier prix de ce client pour ce produit (et ce calibre), sinon dernier prix pratiqué.
+  const prixPropose = (pid: string, calibre: Calibre | null): string => {
+    const memes = transactions.filter((t) => t.type === 'vente' && !t.supprime_le && t.produit_id === pid && (calibre == null || t.calibre === calibre))
+    const recent = (liste: Transaction[]) => liste.reduce<Transaction | null>((m, t) => (!m || t.date >= m.date ? t : m), null)
+    const t = recent(memes.filter((x) => x.client_id === clientId)) ?? recent(memes)
+    return t ? String(t.prix_unitaire) : ''
+  }
+  const majLigne = (cle: string, change: Partial<LigneLibre>) => setLibres((ls) => ls.map((x) => (x.cle === cle ? { ...x, ...change } : x)))
+  // Les produits choisis dans la liste deviennent aussi des ventes (comptabilité, crédits clients).
+  const nouvellesVentes: Transaction[] = libres.flatMap((l) => {
+    const q = Number(l.quantite.replace(',', '.')), p = parseMontant(l.prix)
+    if (!l.produit_id || !(q > 0) || p == null || !clientId) return []
+    const oeufs = estProduitOeufs(produits.find((x) => x.id === l.produit_id))
+    const montant = Math.round(q * p)
+    return [{ id: l.cle, date, type: 'vente', client_id: clientId, produit_id: l.produit_id, prix_unitaire: p, quantite: q, montant,
+      montant_paye: tamponPaye ? montant : 0, oeufs_par_unite: oeufs ? OEUFS_PAR_PLATEAU : null, calibre: oeufs ? l.calibre : null, observation: 'Saisie depuis une facture' }]
+  })
   const lignes: LigneFacture[] = [
     ...ventes.filter((t) => !exclues.has(t.id)).map((t) => ligneDepuisVente(t, produits)),
+    ...nouvellesVentes.map((t) => ligneDepuisVente(t, produits)),
     ...libres.flatMap((l) => {
       const q = Number(l.quantite.replace(',', '.')), p = parseMontant(l.prix)
-      return l.designation.trim() && q > 0 && p != null ? [{ designation: l.designation.trim(), quantite: q, prix_unitaire: p, unite: '' }] : []
+      return l.produit_id === '' && l.designation.trim() && q > 0 && p != null ? [{ designation: l.designation.trim(), quantite: q, prix_unitaire: p, unite: '' }] : []
     }),
   ]
   const total = totalFacture(lignes)
@@ -131,12 +169,20 @@ export function NouvelleFacture() {
   async function creer() {
     if (enCours) return
     if (!clientId) return setErreur('Choisissez le client')
-    if (lignes.length === 0) return setErreur('Ajoutez au moins une ligne')
+    if (lignes.length === 0) return setErreur('Ajoutez au moins un produit')
+    const incomplete = libres.find((l) => l.produit_id === null || (estProduitOeufs(produits.find((x) => x.id === l.produit_id)) && !l.calibre)
+      || parseMontant(l.prix) == null || !(Number(l.quantite.replace(',', '.')) > 0) || (l.produit_id === '' && !l.designation.trim()))
+    if (incomplete) return setErreur('Complétez chaque produit vendu (produit, calibre, quantité, prix) ou retirez-le')
     if (tel.replace(/\D/g, '').length < 9) return setErreur('Indiquez le numéro de téléphone à mettre sur la facture')
     if (tamponPaye === null) return setErreur('Dites s’il faut mettre le tampon PAYÉ')
+    if (!nomImprime) return setErreur('Indiquez le nom du client à mettre sur la facture')
     setEnCours(true)
     try {
-      await enregistrer('factures', { id, date, client_id: clientId, lignes, montant: total, observation: observation.trim() || null, emetteur: { telephone: tel.trim() }, tampon_paye: tamponPaye === true })
+      // Nom corrigé : gardé sur la fiche du client pour les prochaines factures.
+      if (client && nomImprime !== (client.nom_facture || client.nom))
+        await enregistrer('clients', { ...client, nom_facture: nomImprime === client.nom ? null : nomImprime } as unknown as Record<string, unknown>)
+      for (const t of nouvellesVentes) await enregistrer('transactions', t as unknown as Record<string, unknown>)
+      await enregistrer('factures', { id, date, client_id: clientId, lignes, montant: total, observation: observation.trim() || null, emetteur: { telephone: tel.trim() }, tampon_paye: tamponPaye === true, client_nom: nomImprime })
       naviguer(`/factures/${id}`, { replace: true })
     } finally {
       setEnCours(false)
@@ -152,8 +198,13 @@ export function NouvelleFacture() {
         </div>
       )}
       <div className="carte">
-        <ChampClient libelle="Client" clients={clients} valeur={clientId} onChange={(v) => { setClientId(v); setExclues(new Set()); setErreur(null) }}
+        <ChampClient libelle="Client" clients={clients} valeur={clientId} onChange={(v) => { setClientId(v); setExclues(new Set()); setNomFacture(null); setErreur(null) }}
           onAjouter={async (nom) => setClientId(String(await enregistrer('clients', { nom })))} />
+        {client && (
+          <label>Nom sur la facture (à compléter si besoin)
+            <input value={nomFacture ?? nomPropose} placeholder="Nom complet, entreprise…" onChange={(e) => { setNomFacture(e.target.value); setErreur(null) }} />
+          </label>
+        )}
         <div className="puces" role="group" aria-label="Période" style={{ marginBottom: 8 }}>
           {([['Ce mois', debutDuMois(jour), jour], ['Mois dernier', debutDuMois(moisPrecedent(jour)), finDuMois(moisPrecedent(jour))], ['Toutes les ventes', '2023-01-01', jour]] as const).map(([l, d, a]) => (
             <button key={l} type="button" className={du === d && au === a ? 'choisi' : ''} onClick={() => { setDu(d); setAu(a) }}>{l}</button>
@@ -185,22 +236,49 @@ export function NouvelleFacture() {
         </section>
       )}
 
-      <section aria-label="Autres lignes" className="carte">
-        <h2 style={{ marginTop: 0 }}>Autres lignes</h2>
+      <section aria-label="Produit vendu" className="carte">
+        <h2 style={{ marginTop: 0 }}>Produit vendu</h2>
+        {libres.length === 0 && <p className="discret" style={{ marginTop: 0 }}>Ajoutez ce que le client achète : œufs, poulets, fumier…</p>}
         {libres.map((l, i) => {
-          const maj = (champ: keyof LigneLibre) => (e: ChangeEvent<HTMLInputElement>) => setLibres((ls) => ls.map((x, j) => (j === i ? { ...x, [champ]: e.target.value } : x)))
+          const produit = produits.find((x) => x.id === l.produit_id)
+          const oeufs = estProduitOeufs(produit)
+          const q = Number(l.quantite.replace(',', '.')), p = parseMontant(l.prix)
+          const unite = produit ? ({ plaque: 'plateaux', unite: 'unités', kg: 'kg', forfait: 'forfait', autre: '' } as const)[produit.unite] : ''
           return (
-            <div key={i} style={{ borderTop: i ? '1px solid var(--bord)' : undefined, paddingTop: i ? 8 : 0 }}>
-              <label>Désignation<input value={l.designation} onChange={maj('designation')} /></label>
-              <div className="grille2">
-                <label>Quantité<input inputMode="decimal" value={l.quantite} onChange={maj('quantite')} /></label>
-                <label>Prix unitaire<input inputMode="numeric" value={l.prix} onChange={maj('prix')} /></label>
+            <div key={l.cle} className="ligne-produit" aria-label={`Produit ${i + 1}`} role="group" style={{ borderTop: i ? '1px solid var(--bord)' : undefined, paddingTop: i ? 10 : 0, marginBottom: 10 }}>
+              <div className="puces" role="group" aria-label="Produit" style={{ marginBottom: 8 }}>
+                {aVendre.map((x) => (
+                  <button key={x.id} type="button" className={l.produit_id === x.id ? 'choisi' : ''} aria-pressed={l.produit_id === x.id}
+                    onClick={() => majLigne(l.cle, { produit_id: x.id, calibre: null, prix: prixPropose(x.id, null) })}>{x.nom}</button>
+                ))}
+                <button type="button" className={l.produit_id === '' ? 'choisi' : ''} aria-pressed={l.produit_id === ''} onClick={() => majLigne(l.cle, { produit_id: '', calibre: null, prix: '' })}>Autre…</button>
               </div>
-              <button type="button" onClick={() => setLibres((ls) => ls.filter((_x, j) => j !== i))}>Retirer cette ligne</button>
+              {oeufs && (
+                <div className={`choix-calibre${l.calibre ? '' : ' a-choisir'}`} role="group" aria-label="Calibre">
+                  {CALIBRES.map((c) => (
+                    <button type="button" key={c} className={`calibre-${c}${l.calibre === c ? ' choisi' : ''}`} aria-pressed={l.calibre === c}
+                      onClick={() => majLigne(l.cle, { calibre: c, prix: prixPropose(l.produit_id!, c) || l.prix })}>{NOM_CALIBRE[c]}</button>
+                  ))}
+                </div>
+              )}
+              {l.produit_id === '' && <label>Désignation<input value={l.designation} placeholder="Ex. : sacs de fumier" onChange={(e) => majLigne(l.cle, { designation: e.target.value })} /></label>}
+              {l.produit_id !== null && (
+                <>
+                  <div className="grille2">
+                    <label>{`Quantité${unite ? ` (${unite})` : ''}`}<input inputMode="decimal" value={l.quantite} onChange={(e) => majLigne(l.cle, { quantite: e.target.value })} /></label>
+                    <label>Prix unitaire<input inputMode="numeric" value={l.prix} onChange={(e) => majLigne(l.cle, { prix: e.target.value })} /></label>
+                  </div>
+                  <div className="ligne" style={{ paddingTop: 0 }}>
+                    <button type="button" onClick={() => setLibres((ls) => ls.filter((x) => x.cle !== l.cle))}>Retirer</button>
+                    <strong>{q > 0 && p != null ? formatFCFA(Math.round(q * p)) : '—'}</strong>
+                  </div>
+                </>
+              )}
             </div>
           )
         })}
-        <BoutonAjout onClick={() => setLibres((ls) => [...ls, { designation: '', quantite: '1', prix: '' }])} style={{ marginTop: 8 }}>Ajouter une ligne</BoutonAjout>
+        {libres.some((l) => l.produit_id) && <p className="discret">Ces produits seront aussi enregistrés comme ventes du client (payées si vous mettez le tampon PAYÉ).</p>}
+        <BoutonAjout onClick={() => setLibres((ls) => [...ls, nouvelleLigne()])} style={{ marginTop: 4 }}>Ajouter un produit</BoutonAjout>
       </section>
 
       <div className="carte">
@@ -226,7 +304,7 @@ export function NouvelleFacture() {
 /* ------------------------------------------------------------------ Document */
 
 export function DocumentFacture({ facture, facturation, client, regle }: {
-  facture: Facture; facturation: Facturation; client: { nom: string; telephone?: string | null } | undefined; regle: number
+  facture: Facture; facturation: Facturation; client: { nom: string; nom_facture?: string | null; telephone?: string | null } | undefined; regle: number
 }) {
   const f = facturation
   const e = facture.emetteur
@@ -263,7 +341,7 @@ export function DocumentFacture({ facture, facturation, client, regle }: {
 
       <section className="fd-client">
         <div className="fd-etiquette">Facturé à</div>
-        <div className="fd-client-nom">{client?.nom ?? '?'}</div>
+        <div className="fd-client-nom">{facture.client_nom || client?.nom_facture || client?.nom || '?'}</div>
         {client?.telephone && <div className="fd-petit">Tél. {client.telephone}</div>}
       </section>
 
@@ -322,12 +400,13 @@ export function FactureFiche() {
   const facturation = useFacturation()
   const naviguer = useNavigate()
   const [aSupprimer, setASupprimer] = useState(false)
+  const [nomCorrige, setNomCorrige] = useState<string | null>(null)
   const facture = factures.find((f) => f.id === id && !f.supprime_le)
   if (!facture) return <main><p>Facture introuvable.</p><Link to="/factures">Retour aux factures</Link></main>
   const client = clients.find((c) => c.id === facture.client_id)
   const regle = dejaRegle(facture, transactions)
   const texte = encodeURIComponent(
-    `Bonjour ${client?.nom ?? ''}, voici votre facture ${facture.numero ?? ''} du ${formatDate(facture.date)} de ${formatFCFA(facture.montant).replace(/ F$/, ' FCFA')}` +
+    `Bonjour ${facture.client_nom || client?.nom || ''}, voici votre facture ${facture.numero ?? ''} du ${formatDate(facture.date)} de ${formatFCFA(facture.montant).replace(/ F$/, ' FCFA')}` +
     `. ${facturation.nom_commercial ?? ''}`,
   )
   let tel = (client?.telephone ?? '').replace(/\D/g, '')
@@ -348,6 +427,22 @@ export function FactureFiche() {
       <DocumentFacture facture={facture} facturation={facturation} client={client} regle={regle} />
 
       <div className="sans-impression" style={{ marginTop: 16 }}>
+        {nomCorrige === null ? (
+          <button onClick={() => setNomCorrige(facture.client_nom || client?.nom_facture || client?.nom || '')} style={{ width: '100%', marginBottom: 8 }}>Corriger le nom du client</button>
+        ) : (
+          <div className="carte">
+            <label>Nom sur la facture<input value={nomCorrige} onChange={(e) => setNomCorrige(e.target.value)} /></label>
+            <div className="grille2">
+              <button onClick={() => setNomCorrige(null)}>Annuler</button>
+              <button className="principal" style={{ minHeight: 48 }} disabled={!nomCorrige.trim()} onClick={async () => {
+                const nom = nomCorrige.trim()
+                await enregistrer('factures', { ...facture, client_nom: nom })
+                if (client && nom !== (client.nom_facture || client.nom)) await enregistrer('clients', { ...client, nom_facture: nom === client.nom ? null : nom } as unknown as Record<string, unknown>)
+                setNomCorrige(null)
+              }}>Enregistrer</button>
+            </div>
+          </div>
+        )}
         <button onClick={() => enregistrer('factures', { ...facture, tampon_paye: !facture.tampon_paye })} style={{ width: '100%', marginBottom: 8 }}>
           {facture.tampon_paye ? 'Retirer le tampon PAYÉ' : 'Mettre le tampon PAYÉ'}
         </button>
