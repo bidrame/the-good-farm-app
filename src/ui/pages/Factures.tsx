@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent } from 'react'
+import { useEffect, useMemo, useState, type ChangeEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useDonnees } from '../../data/useDonnees'
 import {
@@ -6,7 +6,8 @@ import {
 } from '../../lib/calculs/factures'
 import { ajouterJours, aujourdhui, formatDate, formatFCFA, parseMontant } from '../../lib/format'
 import type { Facture, Facturation, LigneFacture } from '../../lib/types'
-import { Cachet, ENCRE_DEFAUT, Signature } from '../composants/Cachet'
+import { supabase } from '../../data/supabase'
+import { Cachet, ENCRE_DEFAUT, Signature, TamponPaye } from '../composants/Cachet'
 import { ChampClient } from '../composants/ChampClient'
 import { Confirmation } from '../composants/communs'
 import { BoutonAjout, EtatVide, Titre } from '../composants/Pastille'
@@ -24,8 +25,28 @@ function useFacturation(): Facturation {
   return reglages[0]?.facturation ?? {}
 }
 
+/** Compte connecté (pour savoir qui établit la facture) ; absent hors ligne ou en démonstration. */
+function useCompteId(): string | null {
+  const [id, setId] = useState<string | null>(null)
+  useEffect(() => {
+    let actif = true
+    supabase.auth.getSession().then(({ data }) => { if (actif) setId(data.session?.user.id ?? null) }).catch(() => {})
+    return () => { actif = false }
+  }, [])
+  return id
+}
+
 function debutDuMois(d: string) {
   return `${d.slice(0, 8)}01`
+}
+
+function moisPrecedent(d: string) {
+  return ajouterJours(debutDuMois(d), -1)
+}
+
+function finDuMois(d: string) {
+  const [a, m] = d.split('-').map(Number)
+  return ajouterJours(`${m === 12 ? a + 1 : a}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`, -1)
 }
 
 /* ------------------------------------------------------------------ Liste */
@@ -81,10 +102,17 @@ export function NouvelleFacture() {
   const [du, setDu] = useState(debutDuMois(jour))
   const [au, setAu] = useState(jour)
   const [date, setDate] = useState(jour)
-  const [echeance, setEcheance] = useState(ajouterJours(jour, facturation.delai_jours ?? 30))
+  const compteId = useCompteId()
+  // Numéro proposé : celui de la dernière facture faite depuis ce compte (sinon la dernière tout court).
+  const derniere = [...factures].filter((x) => !x.supprime_le && x.emetteur?.telephone)
+    .sort((x, y) => (y.cree_le ?? y.date).localeCompare(x.cree_le ?? x.date))
+  const proposition = (derniere.find((x) => compteId && x.cree_par === compteId) ?? derniere[0])?.emetteur?.telephone ?? ''
+  const [telephone, setTelephone] = useState<string | null>(null)
+  const tel = telephone ?? proposition
   const [exclues, setExclues] = useState<Set<string>>(new Set())
   const [libres, setLibres] = useState<LigneLibre[]>([])
   const [observation, setObservation] = useState('')
+  const [tamponPaye, setTamponPaye] = useState<boolean | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
   const [id] = useState(() => crypto.randomUUID())
@@ -104,10 +132,11 @@ export function NouvelleFacture() {
     if (enCours) return
     if (!clientId) return setErreur('Choisissez le client')
     if (lignes.length === 0) return setErreur('Ajoutez au moins une ligne')
-    if (echeance && echeance < date) return setErreur('L’échéance est avant la date de facture')
+    if (tel.replace(/\D/g, '').length < 9) return setErreur('Indiquez le numéro de téléphone à mettre sur la facture')
+    if (tamponPaye === null) return setErreur('Dites s’il faut mettre le tampon PAYÉ')
     setEnCours(true)
     try {
-      await enregistrer('factures', { id, date, echeance: echeance || null, client_id: clientId, lignes, montant: total, observation: observation.trim() || null })
+      await enregistrer('factures', { id, date, client_id: clientId, lignes, montant: total, observation: observation.trim() || null, emetteur: { telephone: tel.trim() }, tampon_paye: tamponPaye === true })
       naviguer(`/factures/${id}`, { replace: true })
     } finally {
       setEnCours(false)
@@ -125,6 +154,11 @@ export function NouvelleFacture() {
       <div className="carte">
         <ChampClient libelle="Client" clients={clients} valeur={clientId} onChange={(v) => { setClientId(v); setExclues(new Set()); setErreur(null) }}
           onAjouter={async (nom) => setClientId(String(await enregistrer('clients', { nom })))} />
+        <div className="puces" role="group" aria-label="Période" style={{ marginBottom: 8 }}>
+          {([['Ce mois', debutDuMois(jour), jour], ['Mois dernier', debutDuMois(moisPrecedent(jour)), finDuMois(moisPrecedent(jour))], ['Toutes les ventes', '2023-01-01', jour]] as const).map(([l, d, a]) => (
+            <button key={l} type="button" className={du === d && au === a ? 'choisi' : ''} onClick={() => { setDu(d); setAu(a) }}>{l}</button>
+          ))}
+        </div>
         <div className="grille2">
           <label>Ventes du<input type="date" value={du} max={au} onChange={(e) => setDu(e.target.value)} /></label>
           <label>au<input type="date" value={au} min={du} onChange={(e) => setAu(e.target.value)} /></label>
@@ -170,9 +204,15 @@ export function NouvelleFacture() {
       </section>
 
       <div className="carte">
-        <div className="grille2">
-          <label>Date de facture<input type="date" value={date} max={jour} onChange={(e) => setDate(e.target.value)} /></label>
-          <label>Échéance<input type="date" value={echeance} min={date} onChange={(e) => setEcheance(e.target.value)} /></label>
+        <label>Date de facture<input type="date" value={date} max={jour} onChange={(e) => setDate(e.target.value)} /></label>
+        <label>Votre numéro de téléphone (imprimé sur la facture)
+          <input type="tel" inputMode="tel" placeholder="77 000 00 00" value={tel} onChange={(e) => { setTelephone(e.target.value); setErreur(null) }} />
+        </label>
+        <span className="discret" id="tampon-paye">Mettre le tampon « PAYÉ » sur la facture ?</span>
+        <div className="puces" role="group" aria-labelledby="tampon-paye" style={{ margin: '4px 0 12px' }}>
+          {([[true, 'Oui, payée'], [false, 'Non']] as const).map(([v, l]) => (
+            <button key={l} type="button" className={tamponPaye === v ? 'choisi' : ''} aria-pressed={tamponPaye === v} onClick={() => { setTamponPaye(v); setErreur(null) }}>{l}</button>
+          ))}
         </div>
         <label>Observation (facultatif)<input value={observation} onChange={(e) => setObservation(e.target.value)} /></label>
         <div className="ligne"><strong>Total</strong><strong data-testid="total-facture">{formatFCFA(total)}</strong></div>
@@ -189,35 +229,42 @@ export function DocumentFacture({ facture, facturation, client, regle }: {
   facture: Facture; facturation: Facturation; client: { nom: string; telephone?: string | null } | undefined; regle: number
 }) {
   const f = facturation
+  const e = facture.emetteur
   const numero = facture.numero ?? 'N° attribué à l’envoi'
-  const reste = facture.montant - regle
+  const reste = Math.max(0, facture.montant - regle)
+  const telephone = e?.telephone || f.telephone
+  const logo = f.logo !== false
   return (
     <article className="facture-doc" aria-label="Facture">
       <header className="fd-entete">
-        <div>
-          <div className="fd-nom">{f.nom_commercial || 'Nom commercial à compléter'}</div>
-          {f.activites && <div className="fd-petit">{f.activites}</div>}
-          {f.exploitant && <div className="fd-petit">{f.exploitant}{f.forme_juridique ? ` — ${f.forme_juridique}` : ''}</div>}
-          {(f.adresse || f.ville) && <div className="fd-petit">{[f.adresse, f.ville].filter(Boolean).join(', ')}</div>}
-          {(f.telephone || f.email) && <div className="fd-petit">{[f.telephone && `Tél : ${f.telephone}`, f.email].filter(Boolean).join(' · ')}</div>}
+        <div className="fd-marque">
+          {logo && <img className="fd-logo" src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" />}
+          <div>
+            <div className="fd-nom">{f.nom_commercial || 'Nom commercial à compléter'}</div>
+            {f.activites && <div className="fd-activites">{f.activites}</div>}
+          </div>
         </div>
-        <div className="fd-titre">
-          <div className="fd-mot">FACTURE</div>
-          <div><strong>{numero}</strong></div>
-          <div className="fd-petit">Date : {formatDate(facture.date)}</div>
-          {facture.echeance && <div className="fd-petit">Échéance : {formatDate(facture.echeance)}</div>}
+        <div className="fd-coord">
+          {(f.adresse || f.ville) && <div>{[f.adresse, f.ville].filter(Boolean).join(', ')}</div>}
+          {telephone && <div>Tél. {telephone}</div>}
+          {f.email && <div>{f.email}</div>}
         </div>
       </header>
 
-      <div className="fd-ids">
-        {f.ninea && <span>NINEA : <strong>{f.ninea}</strong></span>}
-        {f.rccm && <span>RCCM : <strong>{f.rccm}</strong></span>}
-      </div>
+      <section className="fd-bandeau">
+        <div>
+          <div className="fd-mot">Facture</div>
+          <div className="fd-numero">{numero}</div>
+        </div>
+        <div className="fd-dates">
+          <div><span>Date</span><strong>{formatDate(facture.date)}</strong></div>
+        </div>
+      </section>
 
       <section className="fd-client">
-        <div className="fd-petit">Facturé à</div>
+        <div className="fd-etiquette">Facturé à</div>
         <div className="fd-client-nom">{client?.nom ?? '?'}</div>
-        {client?.telephone && <div className="fd-petit">Tél : {client.telephone}</div>}
+        {client?.telephone && <div className="fd-petit">Tél. {client.telephone}</div>}
       </section>
 
       <table className="fd-table">
@@ -234,33 +281,44 @@ export function DocumentFacture({ facture, facturation, client, regle }: {
             </tr>
           ))}
         </tbody>
-        <tfoot>
-          <tr className="fd-total"><td colSpan={3}>Total à payer</td><td className="nb">{formatFCFA(facture.montant)}</td></tr>
-          {regle > 0 && <tr><td colSpan={3}>Déjà réglé</td><td className="nb">{formatFCFA(regle)}</td></tr>}
-          {regle > 0 && <tr className="fd-total"><td colSpan={3}>Reste à payer</td><td className="nb">{formatFCFA(Math.max(0, reste))}</td></tr>}
-        </tfoot>
       </table>
 
-      <p className="fd-lettres">Arrêtée la présente facture à la somme de <strong>{montantLettres(facture.montant)}</strong>.</p>
-      {f.mention_tva && <p className="fd-petit">{f.mention_tva}</p>}
-      {facture.observation && <p className="fd-petit">Observation : {facture.observation}</p>}
-      {f.conditions && <p className="fd-petit">{f.conditions}</p>}
+      <div className="fd-bas">
+        <div className="fd-lettres">
+          <div className="fd-etiquette">Arrêtée la présente facture à la somme de</div>
+          <div>{montantLettres(facture.montant)}</div>
+          {f.conditions && <div className="fd-petit" style={{ marginTop: 6 }}>{f.conditions}</div>}
+          {f.mention_tva && <div className="fd-petit">{f.mention_tva}</div>}
+          {facture.observation && <div className="fd-petit">Observation : {facture.observation}</div>}
+        </div>
+        <div className="fd-totaux">
+          <div className="fd-total"><span>Total</span><strong>{formatFCFA(facture.montant)}</strong></div>
+          {regle > 0 && <div><span>Déjà réglé</span><span>{formatFCFA(regle)}</span></div>}
+          {regle > 0 && <div className="fd-reste"><span>{reste === 0 ? 'Facture réglée' : 'Reste à payer'}</span><strong>{reste === 0 ? '✓' : formatFCFA(reste)}</strong></div>}
+        </div>
+      </div>
 
       <footer className="fd-signature">
+        {facture.tampon_paye && <div className="fd-paye"><TamponPaye date={formatDate(facture.date)} variation={facture.numero ?? facture.id} couleur={f.couleur_cachet || ENCRE_DEFAUT} /></div>}
         <div className="fd-petit">Fait à {f.ville || '…'}, le {formatDate(facture.date)}</div>
-        <div className="fd-petit"><strong>{f.signataire || ''}</strong>{f.qualite_signataire ? `, ${f.qualite_signataire}` : ''}</div>
+        <div className="fd-etiquette">Le Gérant</div>
         <div className="fd-tampon">
           <Cachet facturation={f} variation={facture.numero ?? facture.id} />
-          <div className="fd-sig"><Signature image={f.signature} hauteur={78} /></div>
+          <div className="fd-sig"><Signature image={f.signature} hauteur={84} /></div>
         </div>
       </footer>
+
+      <p className="fd-merci">Merci pour votre confiance.</p>
+      <div className="fd-legal">
+        {[f.nom_commercial, f.forme_juridique, f.ninea && `NINEA ${f.ninea}`, f.rccm && `RCCM ${f.rccm}`].filter(Boolean).join(' · ')}
+      </div>
     </article>
   )
 }
 
 export function FactureFiche() {
   const { id } = useParams()
-  const { factures, clients, transactions, supprimer } = useDonnees()
+  const { factures, clients, transactions, supprimer, enregistrer } = useDonnees()
   const facturation = useFacturation()
   const naviguer = useNavigate()
   const [aSupprimer, setASupprimer] = useState(false)
@@ -270,7 +328,7 @@ export function FactureFiche() {
   const regle = dejaRegle(facture, transactions)
   const texte = encodeURIComponent(
     `Bonjour ${client?.nom ?? ''}, voici votre facture ${facture.numero ?? ''} du ${formatDate(facture.date)} de ${formatFCFA(facture.montant).replace(/ F$/, ' FCFA')}` +
-    `${facture.echeance ? `, à régler avant le ${formatDate(facture.echeance)}` : ''}. ${facturation.nom_commercial ?? ''}`,
+    `. ${facturation.nom_commercial ?? ''}`,
   )
   let tel = (client?.telephone ?? '').replace(/\D/g, '')
   if (tel && !tel.startsWith('221')) tel = `221${tel}`
@@ -290,6 +348,9 @@ export function FactureFiche() {
       <DocumentFacture facture={facture} facturation={facturation} client={client} regle={regle} />
 
       <div className="sans-impression" style={{ marginTop: 16 }}>
+        <button onClick={() => enregistrer('factures', { ...facture, tampon_paye: !facture.tampon_paye })} style={{ width: '100%', marginBottom: 8 }}>
+          {facture.tampon_paye ? 'Retirer le tampon PAYÉ' : 'Mettre le tampon PAYÉ'}
+        </button>
         <button onClick={() => setASupprimer(true)} style={{ width: '100%' }}>Annuler cette facture</button>
       </div>
       {aSupprimer && (
@@ -310,17 +371,14 @@ const CHAMPS: [keyof Facturation, string, string?][] = [
   ['nom_commercial', 'Nom commercial'],
   ['sigle', 'Sigle'],
   ['activites', 'Activités (sur le cachet)'],
-  ['exploitant', 'Exploitant ou raison sociale'],
   ['forme_juridique', 'Forme juridique'],
   ['adresse', 'Adresse'],
   ['ville', 'Ville'],
   ['adresse_cachet', 'Adresse courte sur le cachet'],
-  ['telephone', 'Téléphone', 'tel'],
+  ['telephone', 'Téléphone par défaut', 'tel'],
   ['email', 'E-mail', 'email'],
   ['ninea', 'NINEA'],
   ['rccm', 'RCCM'],
-  ['signataire', 'Signataire'],
-  ['qualite_signataire', 'Qualité du signataire'],
   ['mention_tva', 'Mention TVA'],
   ['conditions', 'Conditions de paiement'],
 ]
@@ -353,7 +411,7 @@ export function FacturationReglages() {
   const actuel = useFacturation()
   const [f, setF] = useState<Facturation>(actuel)
   const [fait, setFait] = useState(false)
-  const maj = (k: keyof Facturation, v: string | number | null) => { setF((x) => ({ ...x, [k]: v })); setFait(false) }
+  const maj = (k: keyof Facturation, v: string | number | boolean | null) => { setF((x) => ({ ...x, [k]: v })); setFait(false) }
 
   async function choisirSignature(e: ChangeEvent<HTMLInputElement>) {
     const fichier = e.target.files?.[0]
@@ -370,7 +428,7 @@ export function FacturationReglages() {
           <label key={k}>{libelle}<input type={type ?? 'text'} value={(f[k] as string | null) ?? ''} onChange={(e) => maj(k, e.target.value || null)} /></label>
         ))}
         <div className="grille2">
-          <label>Échéance par défaut (jours)<input inputMode="numeric" value={f.delai_jours ?? ''} onChange={(e) => maj('delai_jours', e.target.value ? Number(e.target.value.replace(/\D/g, '')) : null)} /></label>
+          <label>Logo en tête<select value={f.logo === false ? 'non' : 'oui'} onChange={(e) => maj('logo', e.target.value === 'oui' ? null : false)}><option value="oui">Oui</option><option value="non">Non</option></select></label>
           <label>Encre du cachet<input type="color" value={f.couleur_cachet || ENCRE_DEFAUT} onChange={(e) => maj('couleur_cachet', e.target.value)} /></label>
         </div>
       </div>
