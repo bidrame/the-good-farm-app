@@ -29,6 +29,7 @@ import { Rapports } from './ui/pages/Rapports'
 import { Reglages } from './ui/pages/Reglages'
 import { Saisir } from './ui/pages/Saisir'
 import { Stock } from './ui/pages/Stock'
+import { VentesDepenses } from './ui/pages/VentesDepenses'
 import './ui/theme.css'
 
 /** Traduit une erreur du serveur en une phrase compréhensible. */
@@ -150,6 +151,7 @@ export function Pages() {
         <Route path="/clients/:id" element={<ClientFiche />} />
         <Route path="/fournisseurs" element={<Fournisseurs />} />
         <Route path="/fournisseurs/:id" element={<FournisseurFiche />} />
+        <Route path="/ventes" element={<VentesDepenses />} />
         <Route path="/factures" element={<Factures />} />
         <Route path="/factures/nouvelle" element={<NouvelleFacture />} />
         <Route path="/factures/reglages" element={<FacturationReglages />} />

@@ -69,6 +69,7 @@ export function Factures() {
         </div>
       )}
       <Link to="/factures/nouvelle" className="bouton-lien principal">Nouvelle facture</Link>
+      <Link to="/ventes" className="bouton-lien" style={{ marginTop: 8 }}>Facturer depuis la liste des ventes</Link>
       <Link to="/factures/reglages" className="carte lien-carte" style={{ marginTop: 10 }}>
         <span><strong>Mes informations de facturation</strong><span className="discret" style={{ display: 'block' }}>NINEA, RCCM, adresse, cachet, signature</span></span>
       </Link>
@@ -104,7 +105,15 @@ export function NouvelleFacture() {
   const [params] = useSearchParams()
   const jour = aujourdhui()
   const [clientId, setClientId] = useState<string | null>(params.get('client'))
-  const [du, setDu] = useState(debutDuMois(jour))
+  // Depuis la liste des ventes : ?ventes=id1,id2 → seules ces ventes sont cochées, la période les couvre.
+  const [preselection] = useState(() => {
+    const ids = params.get('ventes')?.split(',').filter(Boolean) ?? []
+    return ids.length ? new Set(ids) : null
+  })
+  const [du, setDu] = useState(() => {
+    const dates = transactions.filter((t) => preselection?.has(t.id)).map((t) => t.date).sort()
+    return dates[0] ?? debutDuMois(jour)
+  })
   const [au, setAu] = useState(jour)
   const [date, setDate] = useState(jour)
   const compteId = useCompteId()
@@ -114,7 +123,8 @@ export function NouvelleFacture() {
   const proposition = (derniere.find((x) => compteId && x.cree_par === compteId) ?? derniere[0])?.emetteur?.telephone ?? ''
   const [telephone, setTelephone] = useState<string | null>(null)
   const tel = telephone ?? proposition
-  const [exclues, setExclues] = useState<Set<string>>(new Set())
+  const [exclues, setExclues] = useState<Set<string>>(() =>
+    preselection && clientId ? new Set(ventesFacturables(clientId, '0000-01-01', jour, transactions, factures).filter((t) => !preselection.has(t.id)).map((t) => t.id)) : new Set())
   const [libres, setLibres] = useState<LigneLibre[]>([])
   const [observation, setObservation] = useState('')
   const [tamponPaye, setTamponPaye] = useState<boolean | null>(null)

@@ -13,6 +13,7 @@ export const RUBRIQUES: [string, Lien[]][] = [
     ['/aliment', 'aliment', 'Aliment', 'Stock de sacs, consommation, alerte avant rupture'],
   ]],
   ['L’argent', [
+    ['/ventes', 'vente', 'Ventes et dépenses', 'La liste, les totaux, facturer des ventes'],
     ['/clients', 'client', 'Clients et crédits', 'Qui doit combien, paiements, rappels'],
     ['/fournisseurs', 'fournisseur', 'Fournisseurs et dettes', 'Ce qu’il reste à payer, depuis quand'],
     ['/factures', 'facture', 'Factures', 'Factures avec NINEA, cachet et signature'],
