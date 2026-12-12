@@ -395,6 +395,13 @@ export function DocumentFacture({ facture, facturation, client, regle }: {
   )
 }
 
+/** Lance la fabrication du PDF ; `pret` passe à vrai quand il est fini. */
+function preparerPdf(doc: HTMLDivElement, cle: string, nom: string) {
+  const suivi = { cle, fichier: facturePdf(doc.firstElementChild as HTMLElement, nom), pret: false }
+  suivi.fichier.then(() => { suivi.pret = true }, () => {})
+  return suivi
+}
+
 export function FactureFiche() {
   const { id } = useParams()
   const { factures, clients, transactions, supprimer, enregistrer } = useDonnees()
@@ -404,7 +411,7 @@ export function FactureFiche() {
   const [nomCorrige, setNomCorrige] = useState<string | null>(null)
   const facture = factures.find((f) => f.id === id && !f.supprime_le)
   const doc = useRef<HTMLDivElement>(null)
-  const pdf = useRef<{ cle: string; fichier: Promise<File> } | null>(null)
+  const pdf = useRef<{ cle: string; fichier: Promise<File>; pret: boolean } | null>(null)
   const [envoi, setEnvoi] = useState<'pret' | 'prepare' | 'erreur' | 'relancer' | 'manuel'>('pret')
   // Téléphones sans partage de fichiers : le PDF à enregistrer, puis WhatsApp à ouvrir, chacun par un vrai toucher.
   const [pdfManuel, setPdfManuel] = useState<{ url: string; nom: string } | null>(null)
@@ -413,7 +420,7 @@ export function FactureFiche() {
   useEffect(() => {
     if (!facture?.numero || !doc.current) return
     const minuteur = window.setTimeout(() => {
-      if (doc.current) pdf.current = { cle, fichier: facturePdf(doc.current.firstElementChild as HTMLElement, `Facture ${facture.numero}.pdf`) }
+      if (doc.current) pdf.current = preparerPdf(doc.current, cle, `Facture ${facture.numero}.pdf`)
       pdf.current?.fichier.catch(() => { pdf.current = null })
     }, 700)
     return () => window.clearTimeout(minuteur)
@@ -428,32 +435,43 @@ export function FactureFiche() {
   const tel = numeroWhatsApp(client?.telephone)
   const message = decodeURIComponent(texte)
 
+  /** Plan B, deux vrais touchers : enregistrer le PDF, puis ouvrir WhatsApp. */
+  function deuxTouchers(fichier: File) {
+    if (pdfManuel) URL.revokeObjectURL(pdfManuel.url)
+    setPdfManuel({ url: URL.createObjectURL(fichier), nom: fichier.name })
+    setEnvoi('manuel')
+  }
+
   async function envoyerWhatsApp() {
     if (!facture?.numero || !doc.current) return
+    const secondEssai = envoi === 'relancer'
     setEnvoi('prepare')
+    let fichier: File
+    let dejaPret = false
     try {
-      if (!pdf.current || pdf.current.cle !== cle) pdf.current = { cle, fichier: facturePdf(doc.current.firstElementChild as HTMLElement, `Facture ${facture.numero}.pdf`) }
-      const fichier = await pdf.current.fichier
-      if (navigator.canShare?.({ files: [fichier] })) {
-        try {
-          await navigator.share({ files: [fichier], text: message, title: `Facture ${facture.numero}` })
-        } catch (e) {
-          // Partage refusé faute d'un toucher récent : le PDF est prêt, un second toucher suffit.
-          if ((e as Error).name === 'NotAllowedError') return setEnvoi('relancer')
-          if ((e as Error).name !== 'AbortError') throw e
-        }
-      } else {
-        // Sans partage de fichiers (certains navigateurs Android, ordinateur) : ouvrir WhatsApp après la préparation
-        // serait bloqué par le téléphone. On montre deux boutons : enregistrer le PDF, puis ouvrir WhatsApp.
-        if (pdfManuel) URL.revokeObjectURL(pdfManuel.url)
-        setPdfManuel({ url: URL.createObjectURL(fichier), nom: fichier.name })
-        return setEnvoi('manuel')
-      }
-      setEnvoi('pret')
+      if (!pdf.current || pdf.current.cle !== cle) pdf.current = preparerPdf(doc.current, cle, `Facture ${facture.numero}.pdf`)
+      // Prêt avant le toucher ? Alors un refus du téléphone ne vient pas d'une attente trop longue.
+      dejaPret = pdf.current.pret
+      fichier = await pdf.current.fichier
     } catch {
-      setEnvoi('erreur')
+      return setEnvoi('erreur')
+    }
+    // Sans partage de fichiers (certains navigateurs Android, ordinateur) : ouvrir WhatsApp après la préparation
+    // serait bloqué par le téléphone. On passe directement aux deux touchers.
+    if (!navigator.canShare?.({ files: [fichier] })) return deuxTouchers(fichier)
+    try {
+      await navigator.share({ files: [fichier], text: message, title: `Facture ${facture.numero}` })
+      setEnvoi('pret')
+    } catch (e) {
+      const nom = (e as Error).name
+      if (nom === 'AbortError') return setEnvoi('pret') // la personne a fermé le partage
+      // PDF trop long à préparer : le toucher a « expiré », un second toucher suffit.
+      if (nom === 'NotAllowedError' && !dejaPret && !secondEssai) return setEnvoi('relancer')
+      // Le téléphone refuse encore (Samsung Internet refuse parfois les PDF) : on ne tourne pas en rond.
+      deuxTouchers(fichier)
     }
   }
+
 
   return (
     <main className="page-facture">
