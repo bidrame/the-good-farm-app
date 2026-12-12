@@ -36,9 +36,16 @@
   --ombre: 0 1px 2px rgba(31, 42, 20, 0.06), 0 4px 14px rgba(31, 42, 20, 0.05);
   --rayon: 14px;
   --rayon-carte: 18px;
-  /* Mode clair seulement, même si le téléphone est réglé en sombre : lisible au soleil, à la ferme. */
-  color-scheme: light;
+  /* Mode clair seulement, même si le téléphone est réglé en sombre : lisible au soleil, à la ferme.
+     « only » empêche Chrome d'assombrir la page de lui-même. */
+  color-scheme: only light;
   font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+/* Samsung Internet assombrit de force les pages qui n'ont pas de mode sombre à elles (la facture devenait noire,
+   cachet et signature invisibles). Déclarer un « mode sombre » qui garde les mêmes couleurs claires l'en empêche. */
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: only light; }
+  html, body { background: var(--fond); color: var(--texte); }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 body { margin: 0; background: var(--fond); color: var(--texte); font-size: 16px; line-height: 1.45; }

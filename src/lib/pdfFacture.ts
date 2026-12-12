@@ -16,7 +16,13 @@ export async function facturePdf(noeud: HTMLElement, nomFichier: string): Promis
   let canvas: HTMLCanvasElement
   try {
     await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-    canvas = await toCanvas(copie, { pixelRatio: 2, backgroundColor: '#ffffff' })
+    try {
+      canvas = await toCanvas(copie, { pixelRatio: 2, backgroundColor: '#ffffff' })
+    } catch {
+      // Certains navigateurs (Samsung Internet et son anti-pistage) refusent de lire la police en ligne :
+      // on refait la photo sans l'embarquer, avec la police du téléphone.
+      canvas = await toCanvas(copie, { pixelRatio: 2, backgroundColor: '#ffffff', skipFonts: true })
+    }
   } finally {
     boite.remove()
   }
