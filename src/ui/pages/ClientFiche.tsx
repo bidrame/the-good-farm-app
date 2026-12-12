@@ -4,7 +4,7 @@ import { useDonnees } from '../../data/useDonnees'
 import { soldeClient } from '../../lib/calculs/credits'
 import { aujourdhui, formatDate, formatFCFA } from '../../lib/format'
 import type { ModePaiement } from '../../lib/types'
-import { lienRappel } from '../../lib/whatsapp'
+import { lienFacture } from '../../lib/whatsapp'
 import { TelephoneFiche } from '../composants/ChampTelephone'
 import { vibrer } from '../composants/animations'
 import { ChampMontant } from '../composants/communs'
@@ -110,8 +110,10 @@ export function ClientFiche() {
       <button onClick={() => setPaiement((p) => !p)} style={{ width: '100%', marginBottom: 8 }}>Enregistrer un paiement</button>
       {paiement && <FormulairePaiement clientId={c.id} soldeActuel={solde} onFini={() => setPaiement(false)} />}
       {solde > 0 && (
-        <a className="carte" style={{ display: 'block', textAlign: 'center', color: 'var(--vert)', fontWeight: 600 }} href={lienRappel(c.nom, solde, c.telephone)} target="_blank" rel="noreferrer">
-          Rappel WhatsApp
+        <a className="carte" style={{ display: 'block', textAlign: 'center', color: 'var(--vert)', fontWeight: 600 }} target="_blank" rel="noreferrer"
+          href={lienFacture(c.nom, solde, c.telephone, ventes.filter((t) => t.montant_paye < t.montant)
+            .map((t) => ({ date: t.date, libelle: `${nomProduit(t.produit_id)} × ${t.quantite}`, montant: t.montant, reste: t.montant - t.montant_paye })))}>
+          Envoyer le relevé sur WhatsApp
         </a>
       )}
 

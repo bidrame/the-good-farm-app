@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { Accueil } from '../../src/ui/pages/Accueil'
@@ -24,137 +24,75 @@ function afficher(heure = 10, enAttente = 0, stock?: { date: string; oeufs: numb
   )
 }
 
-const carte = (libelle: string) => screen.getAllByText(libelle).map((e) => e.closest('.metrique')).find(Boolean)!
 
 beforeEach(() => vi.useFakeTimers({ toFake: ['Date'] }))
 afterEach(() => vi.useRealTimers())
 
-describe('Accueil', () => {
-  it('montre une perte en rouge et dit si les montants montent ou baissent', () => {
-    afficher(10, 0, undefined, [tx({ id: 'grosse-dep', date: '2026-10-20', type: 'depense', client_id: null, produit_id: 'p-alim', prix_unitaire: 200000, montant_paye: 200000 })])
-    // 68 500 F encaissés − 200 000 F payés : la caisse est en perte, avec le signe moins.
-    expect(screen.getByTestId('resultat').closest('.vedette')).toHaveClass('vedette-perte')
-    expect(esp(screen.getByTestId('resultat').textContent)).toBe('-131 500 F')
-    expect(esp(carte('Ventes').textContent)).toContain('▲ 59 % de plus')
+describe('Accueil en trois blocs', () => {
+  it('répond à trois questions : œufs au magasin, argent du mois, à faire', () => {
+    afficher(10, 0, { date: '2026-10-29', oeufs: 300 })
+    expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label'))).toEqual(['Œufs au magasin', 'Argent de octobre', 'À faire'])
+    expect(screen.queryByText('Ventes')).toBeNull() // plus de cartes en double : le détail est dans Caisse
   })
 
-  it('garde le bandeau vert quand le mois est gagnant', () => {
-    afficher()
-    expect(screen.getByTestId('resultat').closest('.vedette')).not.toHaveClass('vedette-perte')
-  })
-
-  it('résume le mois en cours avec la variation', () => {
-    afficher()
-    expect(esp(carte('Ventes').textContent)).toContain('79 500 F')
-    expect(esp(carte('Ventes').textContent)).toContain('▲ 59 %')
-    expect(esp(carte('Dépenses').textContent)).toContain('60 000 F')
-    expect(carte('Dépenses').querySelector('.mauvais')).toHaveTextContent('▲') // des dépenses en hausse, c'est en rouge
-  })
-
-  it('la pastille part de l’argent réellement encaissé et dépensé dans le mois', () => {
-    afficher()
-    // Octobre : 79 500 F vendus dont 11 000 F à crédit, aliment de 60 000 F pas encore payé.
-    const pastille = screen.getByRole('region', { name: 'Caisse de octobre' })
-    expect(esp(screen.getByTestId('recettes').textContent)).toBe('68 500 F')
-    expect(esp(screen.getByTestId('depenses').textContent)).toBe('0 F')
-    expect(esp(screen.getByTestId('resultat').textContent)).toBe('68 500 F')
-    expect(pastille).toHaveTextContent('Réellement encaissé')
-    expect(pastille).toHaveTextContent('Réellement dépensé')
-    // Ce qui reste dehors : le crédit de 11 000 F, les aliments d’octobre (60 000 F) et de septembre (40 000 F), saisis sans fournisseur et pas payés.
-    expect(esp(screen.getByTestId('non-encaisse').textContent)).toBe('11 000 F')
-    expect(esp(screen.getByTestId('dettes').textContent)).toBe('100 000 F')
-    // Septembre : 50 000 F encaissés.
-    expect(esp(screen.getByText(/par rapport à septembre/).textContent)).toBe('▲ +18 500 F par rapport à septembre')
-    expect(esp(carte('Crédits dus').textContent)).toContain('11 000 F')
-  })
-
-  it('sous le résultat, montre la marge brute : ventes moins les coûts directs (l’aliment d’office)', () => {
-    afficher(10, 0, undefined, [tx({ id: 'sal', date: '2026-10-28', type: 'depense', client_id: null, produit_id: 'p-sal', prix_unitaire: 10000 })])
-    // Ventes 79 500 − aliment 60 000 ; les salaires ne comptent pas.
-    expect(esp(screen.getByTestId('marge-brute').textContent)).toBe('Marge brute : 19 500 F · 25 % des ventes')
-  })
-
-  it('sans pourcentage quand les coûts directs dépassent le double des ventes', () => {
-    afficher(10, 0, undefined, [tx({ id: 'alim', date: '2026-10-28', type: 'depense', client_id: null, produit_id: 'p-alim', prix_unitaire: 200000 })])
-    expect(esp(screen.getByTestId('marge-brute').textContent)).toBe('Marge brute : -180 500 F')
-  })
-
-  it('sous la pastille, rappelle les ventes et dépenses du mois, payées ou non', () => {
-    afficher()
-    expect(esp(screen.getByLabelText('Ventes et dépenses du mois').textContent)).toBe('Ventes du mois, payées ou non : 79 500 F · dépenses : 60 000 F · résultat : 19 500 F')
-  })
-  it('range les alertes : une cloche avec leur nombre et un seul bandeau, la plus grave d’abord', () => {
-    afficher(19)
-    const cloche = screen.getByRole('link', { name: /^Alertes : \d+ à voir$/ })
-    expect(cloche).toHaveAttribute('href', '/alertes')
-    expect(cloche.querySelector('.pastille-nombre')).toHaveClass('danger')
-    const bandeau = screen.getByRole('link', { name: 'Voir les alertes' })
-    expect(bandeau).toHaveTextContent(/Ponte du jour pas encore saisie.* · et \d+ autres →/)
-    expect(screen.getAllByRole('status')).toHaveLength(1)
-  })
-
-  it('« Vu » sur le bandeau range l’alerte et montre la suivante', async () => {
-    localStorage.clear()
-    afficher(19)
-    const avant = screen.getByRole('link', { name: 'Voir les alertes' }).textContent
-    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(screen.getByRole('button', { name: 'Marquer cette alerte comme vue' }))
-    expect(screen.getByRole('link', { name: 'Voir les alertes' }).textContent).not.toBe(avant)
-    expect(screen.getByRole('link', { name: 'Voir les alertes' })).not.toHaveTextContent('Ponte du jour pas encore saisie')
-    localStorage.clear()
-  })
-
-  it('n’a plus de raccourcis (doublon du menu du bas) et met le stock avant le résultat du mois', () => {
-    afficher(10, 0, { date: '2026-10-29', oeufs: 820 })
-    expect(screen.queryByRole('navigation', { name: 'Raccourcis' })).toBeNull()
-    const stock = carte('Stock d’œufs au magasin')
-    const resultat = screen.getByTestId('resultat')
-    expect(stock.compareDocumentPosition(resultat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('n’affiche plus la ponte d’hier : le détail est dans la page Stock', () => {
-    afficher()
-    expect(screen.queryByRole('region', { name: 'Ponte d’hier' })).toBeNull()
-  })
-
-  it('les cartes Ventes et Dépenses ouvrent la saisie', () => {
-    afficher()
-    expect(screen.getByRole('link', { name: 'Saisir une vente' })).toHaveAttribute('href', '/saisir')
-    expect(screen.getByRole('link', { name: 'Saisir une dépense' })).toHaveAttribute('href', '/saisir?type=depense')
-  })
-
-  it('la carte du stock ouvre la page Stock', () => {
-    afficher(10, 0, { date: '2026-10-29', oeufs: 820 })
-    expect(carte('Stock d’œufs au magasin').closest('a')).toHaveAttribute('href', '/stock')
-  })
-
-  it('détaille le stock du magasin par calibre', () => {
+  it('le stock, en plateaux et par calibre, ouvre la page Stock', () => {
     vi.setSystemTime(new Date('2026-10-31T10:00:00'))
     const d = ferme()
     d.ponte = []
-    d.reglages = [{ id: 1, stock_depart: { date: '2026-10-29', oeufs: 1200, par_calibre: { gros: 900, petit: 300 } },
-      boxes: [1, 2, 3, 4].map((numero) => ({ numero, ouvrier_id: null })) }]
     d.transactions = []
+    d.reglages = [{ id: 1, stock_depart: { date: '2026-10-29', oeufs: 1210, par_calibre: { gros: 900, petit: 300 } }, boxes: [1, 2, 3, 4].map((numero) => ({ numero, ouvrier_id: null })) }]
     render(<DonneesFixes donnees={d}><MemoryRouter><Accueil /></MemoryRouter></DonneesFixes>)
+    expect(esp(screen.getByTestId('stock').textContent)).toBe('40 plateaux + 10')
     expect(screen.getByLabelText('Stock par calibre')).toHaveTextContent('Gros 30Petit 10')
-  })
-
-  it('montre le stock d’œufs en plateaux', () => {
-    afficher(10, 0, { date: '2026-10-29', oeufs: 300 })
-    expect(esp(carte('Stock d’œufs au magasin').textContent)).toContain('27 plateaux + 10')
+    expect(screen.getByTestId('stock').closest('a')).toHaveAttribute('href', '/stock')
   })
 
   it('invite à faire l’inventaire quand le stock n’est pas encore connu', () => {
     afficher()
-    expect(screen.getByRole('link', { name: /Faire l’inventaire/ })).toHaveAttribute('href', '/reglages')
+    expect(screen.getByRole('link', { name: /Faire l’inventaire du magasin/ })).toHaveAttribute('href', '/reglages')
   })
 
-  it('montre ce qu’il reste à payer aux fournisseurs et alerte sur une dette ancienne', () => {
-    vi.setSystemTime(new Date('2026-10-31T10:00:00'))
+  it('dit si la ponte du jour est saisie', () => {
+    afficher()
+    expect(screen.getByTestId('ponte-du-jour')).toHaveTextContent('Ponte du jour à saisir')
+    expect(screen.getByTestId('ponte-du-jour')).toHaveAttribute('href', '/ponte')
+  })
+
+  it('argent du mois : ce qui reste en caisse, ce qu’on vous doit, ce que vous devez', () => {
+    afficher()
+    // Octobre : 68 500 F encaissés, rien de payé ; 11 000 F de crédit client ; 100 000 F d’aliment pas encore payé.
+    expect(esp(screen.getByTestId('reste').textContent)).toBe('68 500 F')
+    expect(screen.getByTestId('reste').closest('a')).toHaveAttribute('href', '/caisse')
+    expect(esp(screen.getByTestId('on-vous-doit').textContent)).toBe('11 000 F')
+    expect(screen.getByTestId('on-vous-doit').closest('a')).toHaveAttribute('href', '/clients')
+    expect(esp(screen.getByTestId('vous-devez').textContent)).toBe('100 000 F')
+    expect(screen.getByTestId('vous-devez').closest('a')).toHaveAttribute('href', '/fournisseurs')
+  })
+
+  it('à faire : trois actions au plus, chacune avec son bouton, le reste derrière la cloche', () => {
+    vi.setSystemTime(new Date('2026-10-31T19:00:00'))
     const d = ferme()
+    d.ponte = [ponte('b4', '2026-10-30', { oeufs_collectes: 520 })]
     d.clients!.push({ id: 'f-sow', nom: 'Aliment Sow' })
     d.transactions!.push(tx({ id: 'dette', date: '2026-09-01', type: 'depense', client_id: 'f-sow', produit_id: 'p-alim', prix_unitaire: 80000, montant_paye: 0 }))
     render(<DonneesFixes donnees={d}><MemoryRouter><Accueil /></MemoryRouter></DonneesFixes>)
-    expect(esp(carte('À payer').textContent)).toContain('80 000 F')
+    const zone = screen.getByRole('region', { name: 'À faire' })
+    expect(zone.querySelectorAll('.a-faire').length).toBeLessThanOrEqual(3)
+    expect(zone).not.toHaveTextContent('Ponte du jour pas encore saisie') // déjà dite dans le bloc des œufs
+    expect(screen.getByTestId('ponte-du-jour')).toHaveTextContent('Ponte du jour à saisir')
+    expect(within(zone).getByRole('link', { name: 'Voir la dette' })).toHaveAttribute('href', '/fournisseurs')
+    const cloche = screen.getByRole('link', { name: /^Alertes : \d+ à voir$/ })
+    expect(cloche.querySelector('.pastille-nombre')).toHaveClass('danger')
+  })
+
+  it('« Vu » range une action et fait monter la suivante', async () => {
+    localStorage.clear()
+    afficher(19)
+    const zone = screen.getByRole('region', { name: 'À faire' })
+    const premiere = zone.querySelector('.a-faire')!.textContent
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(zone).getAllByRole('button', { name: /^Marquer comme vu/ })[0])
+    expect(zone.querySelector('.a-faire')?.textContent ?? '').not.toBe(premiere)
+    localStorage.clear()
   })
 
   it('ne répète pas le bandeau d’attente, déjà affiché en haut de chaque écran', () => {
@@ -164,13 +102,43 @@ describe('Accueil', () => {
 })
 
 describe('Accueil sans alerte', () => {
-  it('encourage quand tout va bien', () => {
+  it('rien d’urgent : un mot simple, pas de pastille sur la cloche', () => {
     vi.setSystemTime(new Date('2026-10-31T10:00:00'))
     const d = ferme()
     d.bandes = []
     d.reglages = [{ id: 1, derniere_sauvegarde: '2026-10-30' }]
     render(<DonneesFixes donnees={d}><MemoryRouter><Accueil /></MemoryRouter></DonneesFixes>)
-    expect(screen.getByText('Tout va bien aujourd’hui ✓')).toBeInTheDocument()
+    expect(screen.getByText('Rien d’urgent aujourd’hui ✓')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Alertes' }).querySelector('.pastille-nombre')).toBeNull()
+  })
+})
+
+describe('Recherche', () => {
+  it('trouve un client et sa dette, une page, une bande, sans connaître les menus', async () => {
+    afficher()
+    const u = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+    await u.type(screen.getByRole('searchbox', { name: 'Chercher' }), 'dam')
+    const res = screen.getByRole('list', { name: 'Résultats' })
+    expect(within(res).getByRole('link', { name: /Dame · client · doit 11\s000 F/ })).toHaveAttribute('href', '/clients/c-dame')
+    await u.clear(screen.getByRole('searchbox', { name: 'Chercher' }))
+    await u.type(screen.getByRole('searchbox', { name: 'Chercher' }), 'stock')
+    expect(within(screen.getByRole('list', { name: 'Résultats' })).getByRole('link', { name: /Stock d’œufs/ })).toHaveAttribute('href', '/stock')
+    await u.clear(screen.getByRole('searchbox', { name: 'Chercher' }))
+    await u.type(screen.getByRole('searchbox', { name: 'Chercher' }), 'bande 4')
+    expect(within(screen.getByRole('list', { name: 'Résultats' })).getByRole('link', { name: /BANDE 4/ })).toHaveAttribute('href', '/bandes/b4')
+  })
+
+  it('met les personnes d’abord et ne sort pas toutes les bandes pour « ba »', async () => {
+    afficher()
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).type(screen.getByRole('searchbox', { name: 'Chercher' }), 'ba')
+    const liens = within(screen.getByRole('list', { name: 'Résultats' })).getAllByRole('link')
+    expect(liens.slice(0, 2).map((l) => l.textContent)).toEqual([expect.stringContaining('ABABACAR'), expect.stringContaining('Babacar')])
+    expect(liens.some((l) => /BANDE/.test(l.textContent ?? ''))).toBe(false)
+  })
+
+  it('dit quand rien ne correspond', async () => {
+    afficher()
+    await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).type(screen.getByRole('searchbox', { name: 'Chercher' }), 'zzz')
+    expect(screen.getByText('Rien ne correspond à « zzz ».')).toBeInTheDocument()
   })
 })

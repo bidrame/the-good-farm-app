@@ -61,7 +61,7 @@ describe('Page Alertes', () => {
     afficher((d) => { d.bandes = d.bandes!.map((b) => (b.id === 'b4' ? { ...b, effectif_initial: 100 } : b)) })
     const art = screen.getAllByRole('article').find((a) => a.textContent?.includes('Effectif à vérifier'))!
     expect(art).toHaveTextContent('BANDE 4')
-    expect(within(art).getByRole('link', { name: 'Recompter' })).toHaveAttribute('href', '/bandes/b4')
+    expect(within(art).getByRole('link', { name: 'Recompter la bande' })).toHaveAttribute('href', '/bandes/b4')
   })
 
   it('ne parle pas d’effectif quand la ponte est cohérente', () => {

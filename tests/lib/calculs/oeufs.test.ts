@@ -1,4 +1,4 @@
-import { CONDITIONNEMENTS_DEFAUT, enOeufs, decomposer, oeufsVendus, stockOeufs, statsVentesOeufs } from '../../../src/lib/calculs/oeufs'
+import { CONDITIONNEMENTS_DEFAUT, enOeufs, decomposer, oeufsVendus, stockOeufs, statsVentesOeufs, plateauxComplets } from '../../../src/lib/calculs/oeufs'
 import { ponte } from '../../fixtures/bandes'
 import { produit, tx } from '../../fixtures/tx'
 
@@ -62,5 +62,13 @@ describe('statsVentesOeufs', () => {
   })
   it('évite la division par zéro', () => {
     expect(statsVentesOeufs([], produits)).toEqual({ oeufs: 0, plateaux: 0, montant: 0, prixMoyenPlateau: null })
+  })
+})
+
+describe('plateauxComplets', () => {
+  it('ne compte que les plateaux pleins, sans arrondir au plus proche', () => {
+    expect(plateauxComplets(4049)).toBe(134) // 134 plateaux + 29 œufs : pas 135
+    expect(plateauxComplets(4050)).toBe(135)
+    expect(plateauxComplets(29)).toBe(0)
   })
 })

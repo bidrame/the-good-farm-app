@@ -1,7 +1,7 @@
 import { ajouterJours } from '../format'
-import type { Bande, Box, BoxFerme, Calibre, DateISO, Ponte, Ramassage } from '../types'
+import type { Bande, Box, BoxFerme, Calibre, DateISO, Ponte, Produit, Ramassage, Transaction } from '../types'
 import { auProrata, cle, ORDRE_CLES, parCalibre, type CleCalibre } from './calibres'
-import { OEUFS_PAR_PLATEAU } from './oeufs'
+import { OEUFS_PAR_PLATEAU, oeufsVendus } from './oeufs'
 
 /** Une bande compte dans un box si elle a une ponte saisie dans les 14 jours avant la période (ou pendant). */
 const JOURS_ACTIVITE = 14
@@ -164,4 +164,32 @@ export function resteParCalibre(r: Ramassage): Partial<Record<CleCalibre, number
 export function repartition(r: Ramassage): { repartis: number; reste: number } {
   const repartis = (r.repartition ?? []).reduce((s, l) => s + l.plateaux, 0)
   return { repartis, reste: Math.round(totalCharge(r) / OEUFS_PAR_PLATEAU) - repartis }
+}
+
+export interface VentesDuJour {
+  date: DateISO
+  plateaux: number
+  montant: number
+  lignes: { client_id: string | null; plateaux: number; calibre: Calibre | null }[]
+}
+
+/**
+ * Ventes d'œufs regroupées par jour, hors celles déjà créées par une livraison de l'appli :
+ * l'historique des livraisons faites avant l'appli ou saisies directement en ventes.
+ */
+export function ventesOeufsParJour(transactions: Transaction[], produits: Produit[], ramassages: Ramassage[]): VentesDuJour[] {
+  const dejaLivrees = new Set(ramassages.filter((r) => !r.supprime_le).flatMap((r) => (r.repartition ?? []).map((l) => l.transaction_id)))
+  const jours = new Map<DateISO, VentesDuJour>()
+  for (const t of transactions) {
+    const oeufs = oeufsVendus(t, produits)
+    if (!oeufs || dejaLivrees.has(t.id)) continue
+    const j = jours.get(t.date) ?? { date: t.date, plateaux: 0, montant: 0, lignes: [] }
+    const plateaux = oeufs / OEUFS_PAR_PLATEAU
+    j.plateaux += plateaux
+    j.montant += t.montant
+    j.lignes.push({ client_id: t.client_id, plateaux, calibre: t.calibre ?? null })
+    jours.set(t.date, j)
+  }
+  for (const j of jours.values()) j.lignes.sort((a, b) => b.plateaux - a.plateaux)
+  return [...jours.values()].sort((a, b) => b.date.localeCompare(a.date))
 }

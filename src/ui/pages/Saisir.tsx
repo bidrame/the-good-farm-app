@@ -42,6 +42,8 @@ const vide = (type: TypeTx = 'vente'): Formulaire => ({
 /** Un brouillon est « commencé » dès qu'un client, un produit, une quantité ou un prix y figure. */
 const commence = (b: Formulaire) => !!(b.client_id || b.produit_id || b.quantite || b.prix_unitaire)
 
+const MAX_RECENTS = 5
+
 const UNITE: Record<Unite, string> = { plaque: 'plateau', unite: 'unité', kg: 'kg', forfait: 'forfait', autre: 'unité' }
 
 export function Saisir() {
@@ -92,6 +94,15 @@ export function Saisir() {
   const choisirProduit = (id: string) => maj({ produit_id: id, prix_unitaire: id ? prixPropose(f.client_id, id, f.oeufs_par_unite) : null })
   const choisirConditionnement = (taille: number) =>
     maj({ oeufs_par_unite: taille, prix_unitaire: prixPropose(f.client_id, f.produit_id, taille) })
+
+  // Les derniers clients (ou fournisseurs) servis : à choisir d'un toucher, sans rien taper.
+  const recents = [...new Set(transactions
+    .filter((t) => t.type === f.type && t.client_id && !t.supprime_le)
+    .sort((a, b) => b.date.localeCompare(a.date) || (b.cree_le ?? '').localeCompare(a.cree_le ?? ''))
+    .map((t) => t.client_id!))]
+    .map((id) => clients.find((c) => c.id === id && !c.supprime_le))
+    .filter((c): c is NonNullable<typeof c> => !!c)
+    .slice(0, MAX_RECENTS)
 
   async function ajouterClient(nom: string) {
     const id = crypto.randomUUID()
@@ -200,6 +211,7 @@ export function Saisir() {
         onChange={choisirClient}
         onAjouter={ajouterClient}
         erreur={erreurs.client_id}
+        recents={recents}
       />
 
       <BoutonsProduits produits={produits} transactions={transactions} type={f.type} valeur={f.produit_id} onChange={choisirProduit} erreur={erreurs.produit_id} />
@@ -241,7 +253,7 @@ export function Saisir() {
         <>
           <span className="discret">Payé</span>
           <div className="grille3" style={{ margin: '5px 0 10px' }}>
-            {([['tout', 'Tout'], ['partie', 'Une partie'], ['rien', f.type === 'vente' ? 'Rien (crédit)' : 'Rien (à payer)']] as const).map(([v, l]) => (
+            {([['tout', 'Tout'], ['partie', 'Une partie'], ['rien', f.type === 'vente' ? 'À crédit' : 'À payer plus tard']] as const).map(([v, l]) => (
               <button key={v} type="button" className={f.paye === v ? 'choisi' : ''} onClick={() => maj({ paye: v })}>{l}</button>
             ))}
           </div>

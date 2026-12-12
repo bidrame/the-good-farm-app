@@ -19,7 +19,7 @@ import type { TypeTx, Unite } from '../../lib/types'
 import { BoutonAjout, Pastille, Titre } from '../composants/Pastille'
 import type { Genre } from '../icones'
 
-const UNITES: [Unite, string][] = [['plaque', 'Plaque de 30'], ['unite', 'Unité'], ['kg', 'Kg'], ['forfait', 'Forfait'], ['autre', 'Autre']]
+const UNITES: [Unite, string][] = [['plaque', 'Plateau de 30'], ['unite', 'Unité'], ['kg', 'Kg'], ['forfait', 'Forfait'], ['autre', 'Autre']]
 
 /** Petit graphique de la courbe : semaines en bas, taux de ponte en hauteur. */
 function GraphiqueCourbe({ points }: { points: [number, number][] }) {

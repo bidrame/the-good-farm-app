@@ -18,7 +18,7 @@ const cleDe = (a: Alerte) => `${a.code}|${a.bande_id ?? ''}|${a.message}`
 function actionDe(a: Alerte): AlerteAction['action'] {
   switch (a.code) {
     case 'ponte_non_saisie': return { libelle: 'Saisir la ponte', vers: '/ponte' }
-    case 'effectif_a_verifier': return a.bande_id ? { libelle: 'Recompter', vers: `/bandes/${a.bande_id}` } : null
+    case 'effectif_a_verifier': return a.bande_id ? { libelle: 'Recompter la bande', vers: `/bandes/${a.bande_id}` } : null
     case 'ponte_en_baisse': case 'mortalite': case 'reforme_a_planifier': return a.bande_id ? { libelle: 'Voir la bande', vers: `/bandes/${a.bande_id}` } : null
     case 'dette_ancienne': return { libelle: 'Voir la dette', vers: '/fournisseurs' }
     case 'sauvegarde': return { libelle: 'Exporter', vers: '/export' }

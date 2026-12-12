@@ -81,6 +81,9 @@ function CartePonte({ bande, effectif, verifie, estime, ouvrier, moyenne, semain
   const classe = ecart == null ? 'ok' : couleurTendance(ecart, seuilBaisse)
   const plateaux = decomposer(n, OEUFS_PAR_PLATEAU)
   const changerLots = (v: number | null) => maj({ oeufs: v == null && restants === 0 ? null : enOeufs(v ?? 0, cond.oeufs, vide ? 0 : restants) })
+  // Œufs cassés et poules mortes : rares, donc repliés tant qu'il n'y a rien à noter.
+  const [detail, setDetail] = useState(false)
+  const detailOuvert = detail || saisie.perdus != null || saisie.morts != null
   const changerRestants = (v: number | null) => maj({ oeufs: v == null && lots === 0 ? null : enOeufs(vide ? 0 : lots, cond.oeufs, v ?? 0) })
   return (
     <div className="carte bordure-bande" role="group" aria-label={bande.nom} style={{ borderLeftColor: teinteBande(bande) }}>
@@ -105,10 +108,15 @@ function CartePonte({ bande, effectif, verifie, estime, ouvrier, moyenne, semain
         <ChampMontant libelle={cond.oeufs > 1 ? pluriel(cond.nom) : 'Œufs'} valeur={vide ? null : lots} onChange={changerLots} />
         {cond.oeufs > 1 && <ChampMontant libelle="+ œufs" valeur={vide ? null : restants} onChange={changerRestants} />}
       </div>
-      <div className="grille2">
-        <ChampMontant libelle="Perdus" valeur={saisie.perdus} onChange={(v) => maj({ perdus: v })} />
-        <ChampMontant libelle="Morts (facultatif)" valeur={saisie.morts} onChange={(v) => maj({ morts: v })} />
-      </div>
+      {detailOuvert ? (
+        <div className="grille2">
+          <ChampMontant libelle="Œufs cassés" valeur={saisie.perdus} onChange={(v) => { setDetail(true); maj({ perdus: v }) }} />
+          <ChampMontant libelle="Poules mortes" valeur={saisie.morts} onChange={(v) => { setDetail(true); maj({ morts: v }) }} />
+        </div>
+      ) : (
+        <button type="button" className="lien" style={{ marginBottom: 10 }} aria-label={`${bande.nom} : noter des œufs cassés ou des poules mortes`}
+          onClick={() => setDetail(true)}>+ Œufs cassés ou poules mortes</button>
+      )}
       <div className="champ-aliment">
         <button type="button" aria-label={`${bande.nom} : 1 sac de moins`} disabled={(saisie.aliment ?? 0) < kgSac}
           onClick={() => maj({ aliment: Math.max(0, (saisie.aliment ?? 0) - kgSac), alimentRepris: null })}>− 1 sac</button>
@@ -218,7 +226,7 @@ function SaisieDuJour({ date, cond }: { date: string; cond: Conditionnement }) {
           const s = modifiees[b.id]
           const taux = Math.round(tauxPonte(s.oeufs ?? 0, effectifPresent(b, ponte, date, recensements, mortalites)) * 100)
           const pl = (n: number, mot: string) => `${n} ${mot}${n > 1 ? 's' : ''}`
-          const extra = [s.perdus ? pl(s.perdus, 'perdu') : '', s.morts ? pl(s.morts, 'mort') : '', s.aliment != null ? `${s.aliment} kg` : ''].filter(Boolean).join(' · ')
+          const extra = [s.perdus ? pl(s.perdus, 'cassé') : '', s.morts ? pl(s.morts, 'mort') : '', s.aliment != null ? `${s.aliment} kg` : ''].filter(Boolean).join(' · ')
           const { lots, restants } = decomposer(s.oeufs ?? 0, OEUFS_PAR_PLATEAU)
           return [`${b.nom}`, `${s.oeufs ?? 0} œufs (${lots} plateaux${restants ? ` + ${restants}` : ''}) · ${!estVerifiee(b, recensements) && taux > 100 ? 'effectif à vérifier' : `taux estimé ${taux} %`}${extra ? ` · ${extra}` : ''}`] as [string, string]
         })}

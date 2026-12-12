@@ -20,7 +20,7 @@ export function Clients() {
       <Titre genre="client">Clients et crédits</Titre>
       <NouvelleFiche genre="client" />
       <div className="metrique" style={{ marginBottom: 12 }}>
-        <div className="discret">Total à encaisser</div>
+        <div className="discret">On vous doit</div>
         <div className="valeur" data-testid="total-du">{formatFCFA(totalDu)}</div>
       </div>
 

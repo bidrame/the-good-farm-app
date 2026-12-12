@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { seConnecter } from '../../data/auth'
-import { Oeuf } from '../composants/Oeuf'
+import { Logo } from '../composants/Logo'
 
 export function Connexion() {
   const [email, setEmail] = useState('')
@@ -10,7 +10,7 @@ export function Connexion() {
   return (
     <main>
       <div style={{ textAlign: 'center', margin: '28px 0 18px' }}>
-        <Oeuf taille={84} />
+        <Logo taille={96} />
         <h1 style={{ marginTop: 8 }}>The Good Farm</h1>
         <p className="discret" style={{ marginTop: -6 }}>La ferme dans votre poche</p>
       </div>

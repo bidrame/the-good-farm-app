@@ -14,7 +14,7 @@ afterEach(() => { window.location.hash = '' })
 describe('Menu Plus', () => {
   it('range les pages en trois rubriques', () => {
     ouvrir('/plus')
-    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['La ferme', 'L’argent', 'Outils'])
+    expect(screen.getAllByRole('heading', { level: 2 }).map((h) => h.textContent)).toEqual(['L’argent', 'La ferme', 'Outils'])
   })
 })
 

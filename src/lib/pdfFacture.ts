@@ -1,3 +1,5 @@
+export { numeroWhatsApp } from './whatsapp'
+
 /** Largeur de rendu de la facture (A4 à 96 ppp), pour une mise en page identique sur tous les téléphones. */
 const LARGEUR = 794
 
@@ -24,14 +26,6 @@ export async function facturePdf(noeud: HTMLElement, nomFichier: string): Promis
   if (h > hauteurPage) { h = hauteurPage; w = (canvas.width * h) / canvas.height }
   pdf.addImage(canvas.toDataURL('image/jpeg', 0.9), 'JPEG', (largeurPage - w) / 2, 0, w, h)
   return new File([pdf.output('blob')], nomFichier, { type: 'application/pdf' })
-}
-
-/** Numéro au format international pour wa.me (Sénégal par défaut). */
-export function numeroWhatsApp(telephone: string | null | undefined): string {
-  let n = (telephone ?? '').replace(/\D/g, '')
-  if (n.startsWith('00')) n = n.slice(2)
-  if (n && n.length <= 9 && !n.startsWith('221')) n = `221${n}`
-  return n
 }
 
 export function telecharger(fichier: File) {

@@ -46,3 +46,9 @@ export function argentSorti(txs: Transaction[], paiements: Paiement[], periode: 
 export function resteSansFournisseur(txs: Transaction[]): number {
   return txs.filter((t) => t.type === 'depense' && !t.client_id && !t.supprime_le).reduce((s, t) => s + Math.max(0, t.montant - t.montant_paye), 0)
 }
+
+/** Les dépenses sans fournisseur pas encore payées en entier, les plus anciennes d'abord : à rattacher à un fournisseur. */
+export function depensesSansFournisseur(txs: Transaction[]): Transaction[] {
+  return txs.filter((t) => t.type === 'depense' && !t.client_id && !t.supprime_le && t.montant > t.montant_paye)
+    .sort((a, b) => a.date.localeCompare(b.date))
+}

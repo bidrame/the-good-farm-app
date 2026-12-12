@@ -15,6 +15,7 @@ import { Bandes } from './ui/pages/Bandes'
 import { ClientFiche } from './ui/pages/ClientFiche'
 import { Clients } from './ui/pages/Clients'
 import { Connexion } from './ui/pages/Connexion'
+import { Caisse } from './ui/pages/Caisse'
 import { Corbeille } from './ui/pages/Corbeille'
 import { Couts } from './ui/pages/Couts'
 import { Export } from './ui/pages/Export'
@@ -143,6 +144,7 @@ export function Pages() {
         <Route path="/aliment" element={<Aliment />} />
         <Route path="/couts" element={<Couts />} />
         <Route path="/alertes" element={<Alertes />} />
+        <Route path="/caisse" element={<Caisse />} />
         <Route path="/stock" element={<Stock />} />
         <Route path="/livraison" element={<Ramassage />} />
         <Route path="/ramassage" element={<Ramassage />} />

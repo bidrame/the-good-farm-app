@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useDonnees } from '../../data/useDonnees'
 import { boxesFerme } from '../../lib/calculs/boxes'
-import { decomposer, OEUFS_PAR_PLATEAU } from '../../lib/calculs/oeufs'
+import { decomposer, OEUFS_PAR_PLATEAU, plateauxComplets } from '../../lib/calculs/oeufs'
 import { cle, depuisCle, nomCalibre, nomCle, ORDRE_CLES, parCalibre, stockParCalibre, type CleCalibre } from '../../lib/calculs/calibres'
-import { aRamasserParCalibre, resteParCalibre, debutPeriode, dejaEmportes, dernierRamassage, emportesParCalibre, finPonte, inventaireTheorique, repartition, totalCharge, totalMatin, totalTheorique } from '../../lib/calculs/ramassage'
-import { ajouterJours, aujourdhui, formatDate } from '../../lib/format'
+import { aRamasserParCalibre, resteParCalibre, ventesOeufsParJour, type VentesDuJour, debutPeriode, dejaEmportes, dernierRamassage, emportesParCalibre, finPonte, inventaireTheorique, repartition, totalCharge, totalMatin, totalTheorique } from '../../lib/calculs/ramassage'
+import { ajouterJours, aujourdhui, formatDate, formatFCFA } from '../../lib/format'
 import type { Calibre, DateISO, Ramassage as TRamassage } from '../../lib/types'
 import { Camionnette } from '../composants/Camionnette'
 import { ChoixCalibre } from '../composants/ChoixCalibre'
@@ -21,7 +21,7 @@ function enPlateaux(oeufs: number): string {
 /** « 4 plateaux de moins que prévu » ; rien si l'écart fait moins d'un plateau. */
 function Ecart({ theorique, charge }: { theorique: number; charge: number }) {
   // On compare en plateaux entiers : un plateau entamé dans le prévu ne compte pas comme un écart.
-  const ecart = Math.round(charge / OEUFS_PAR_PLATEAU) - Math.round(theorique / OEUFS_PAR_PLATEAU)
+  const ecart = plateauxComplets(charge) - plateauxComplets(theorique)
   const plateaux = Math.abs(ecart)
   if (plateaux === 0) return <span className="ok">conforme</span>
   return <span className={ecart < 0 ? 'mauvais' : 'moyen'}>{plateaux} plateau{plateaux > 1 ? 'x' : ''} de {ecart < 0 ? 'moins' : 'plus'} que prévu</span>
@@ -34,7 +34,7 @@ function LigneCalibres({ quantites, enOeufs = true }: { quantites: Partial<Recor
   return (
     <span className="calibres-ligne">
       {cles.map((k) => (
-        <span key={k}><span className={`pastille-calibre ${k}`}>{nomCle(k)}</span> {enOeufs ? Math.round(quantites[k]! / OEUFS_PAR_PLATEAU) : quantites[k]}</span>
+        <span key={k}><span className={`pastille-calibre ${k}`}>{nomCle(k)}</span> {enOeufs ? plateauxComplets(quantites[k]!) : quantites[k]}</span>
       ))}
     </span>
   )
@@ -51,15 +51,15 @@ function Chargement({ prevus, matinParCalibre, du, au, depuisStock = false, onFi
   const { enregistrer } = useDonnees()
   const cles = ORDRE_CLES.filter((k) => (prevus[k] ?? 0) > 0)
   const [plateaux, setPlateaux] = useState<Partial<Record<CleCalibre, number | null>>>(() =>
-    Object.fromEntries(cles.map((k) => [k, Math.round((prevus[k] ?? 0) / OEUFS_PAR_PLATEAU)])))
+    Object.fromEntries(cles.map((k) => [k, plateauxComplets(prevus[k] ?? 0)])))
   const [observation, setObservation] = useState('')
   const [enCours, setEnCours] = useState(false)
   const totalMatin = ORDRE_CLES.reduce((s, k) => s + (matinParCalibre[k] ?? 0), 0)
   // Un calibre peut n'arriver que par le matin (rien au magasin) : il a quand même sa ligne.
   const clesChargees = ORDRE_CLES.filter((k) => cles.includes(k) || (matinParCalibre[k] ?? 0) > 0)
   const prevu = cles.reduce((s, k) => s + (prevus[k] ?? 0), 0)
-  // L'écart se mesure sur le prévu tel que prérempli (arrondi calibre par calibre) : sinon les arrondis créent un faux écart.
-  const prevuArrondi = cles.reduce((s, k) => s + Math.round((prevus[k] ?? 0) / OEUFS_PAR_PLATEAU), 0) * OEUFS_PAR_PLATEAU
+  // L'écart se mesure sur le prévu tel que prérempli (plateaux pleins, calibre par calibre) : sinon les arrondis créent un faux écart.
+  const prevuArrondi = cles.reduce((s, k) => s + plateauxComplets(prevus[k] ?? 0), 0) * OEUFS_PAR_PLATEAU
   const charges = cles.reduce((s, k) => s + (plateaux[k] ?? 0), 0)
   const total = charges + totalMatin
   const complet = cles.every((k) => plateaux[k] != null)
@@ -145,7 +145,44 @@ function QuestionMatin({ reponse, onReponse, boxes, matin, onMatin }: {
   )
 }
 
-function LigneRamassage({ r, dernier, onRepartir }: { r: TRamassage; dernier: boolean; onRepartir: () => void }) {
+const PAS_HISTORIQUE = 10
+const PAS_VENTES = 3
+/** Au-delà, un chargement jamais réparti n'est plus rappelé en haut de la page (sauf si c'est le dernier). */
+const JOURS_RAPPEL = 7
+
+/** En haut de la page : un chargement parti mais pas fini de répartir, c'est la première chose à faire. */
+function ARepartir({ r, onRepartir }: { r: TRamassage; onRepartir: () => void }) {
+  const { reste } = repartition(r)
+  return (
+    <section className="carte a-repartir" aria-label={`Livraison du ${formatDate(r.date)} à répartir`}>
+      <div className="discret">Livraison du {formatDate(r.date)}</div>
+      <div className="chiffre-a-repartir">{reste} plateau{reste > 1 ? 'x' : ''} à répartir</div>
+      <LigneCalibres quantites={resteParCalibre(r)} enOeufs={false} />
+      <BoutonAjout onClick={onRepartir} style={{ width: '100%', marginTop: 10 }}>Répartir entre les clients</BoutonAjout>
+    </section>
+  )
+}
+
+/** Un jour de ventes d'œufs saisies sans passer par la page Livraison (anciennes livraisons, ventes directes). */
+function JourDeVentes({ jour }: { jour: VentesDuJour }) {
+  const { clients } = useDonnees()
+  const nom = (id: string | null) => clients.find((c) => c.id === id)?.nom ?? 'Client ?'
+  const plateaux = Math.round(jour.plateaux)
+  return (
+    <article className="carte" aria-label={`Ventes du ${formatDate(jour.date)}`}>
+      <div className="ligne" style={{ padding: 0 }}>
+        <strong>{formatDate(jour.date)}</strong>
+        <span className="discret">ventes d’œufs</span>
+      </div>
+      <div>{plateaux} plateau{plateaux > 1 ? 'x' : ''} vendus · <strong>{formatFCFA(jour.montant)}</strong></div>
+      <div className="discret" style={{ marginTop: 4 }}>
+        {jour.lignes.map((l) => `${nom(l.client_id)} ${Math.round(l.plateaux)}${l.calibre ? ` ${nomCalibre(l.calibre).toLowerCase()}` : ''}`).join(' · ')}
+      </div>
+    </article>
+  )
+}
+
+function LigneRamassage({ r, onRepartir }: { r: TRamassage; onRepartir?: () => void }) {
   const { clients, supprimer } = useDonnees()
   const [aSupprimer, setASupprimer] = useState(false)
   const charge = totalCharge(r)
@@ -177,8 +214,8 @@ function LigneRamassage({ r, dernier, onRepartir }: { r: TRamassage; dernier: bo
       <div className="discret" style={{ marginTop: 4 }}>
         {reste > 0 ? <>Reste à répartir : <strong>{reste} plateau{reste > 1 ? 'x' : ''}</strong></> : reste === 0 && charge > 0 ? 'Tout le chargement est réparti ✓' : null}
       </div>
-      {dernier && reste > 0 && <BoutonAjout onClick={onRepartir} style={{ width: '100%', margin: '8px 0' }}>Répartir entre les clients</BoutonAjout>}
       {r.observation && <div className="discret">{r.observation}</div>}
+      {onRepartir && <button className="lien" style={{ marginRight: 16 }} onClick={onRepartir}>Répartir</button>}
       <button className="lien" onClick={() => setASupprimer(true)}>Supprimer</button>
       {aSupprimer && (
         <Confirmation message={`Supprimer la livraison du ${formatDate(r.date)} ? Les ventes déjà créées restent dans l’historique.`} oui="Supprimer"
@@ -222,6 +259,15 @@ export function Ramassage() {
   const dernier = dernierRamassage(ramassages)
   const periodeValide = du <= fin
   const ramassageARepartir = precedents.find((r) => r.id === aRepartir)
+  // Historique : les livraisons de l'appli et, à côté, les ventes d'œufs saisies directement (regroupées par jour).
+  const [nbHistorique, setNbHistorique] = useState(PAS_HISTORIQUE)
+  const [nbVentes, setNbVentes] = useState(PAS_VENTES)
+  const ventesDirectes = ventesOeufsParJour(transactions, produits, ramassages).sort((a, b) => b.date.localeCompare(a.date))
+  // Chargements pas finis de répartir : rappelés en haut, tant qu'ils sont récents.
+  const enAttente = precedents.filter((r) => repartition(r).reste > 0 && r.id !== aRepartir
+    && (r.id === dernier?.id || r.date >= ajouterJours(auj, -JOURS_RAPPEL)))
+  // Les plus vieux ne sont plus rappelés en haut, mais se répartissent encore depuis l'historique.
+  const vieuxARepartir = (r: TRamassage) => repartition(r).reste > 0 && r.id !== aRepartir && !enAttente.includes(r)
 
   // Stock suivi (inventaire fait) : le bus part de ce qui est au magasin, ramassage du jour compris s'il est saisi.
   const depart = reglages[0]?.stock_depart
@@ -295,6 +341,11 @@ export function Ramassage() {
   return (
     <main>
       <Titre genre="ramassage">Livraison</Titre>
+      {enAttente.map((r) => <ARepartir key={r.id} r={r} onRepartir={() => setARepartir(r.id)} />)}
+      {ramassageARepartir && (
+        <Repartition r={ramassageARepartir} precedent={precedents.find((r) => r.date < ramassageARepartir.date && r.repartition?.length) ?? null}
+          onFini={() => setARepartir(null)} />
+      )}
       {depart ? (
         <>
           <p className="discret" style={{ marginTop: 0 }}>
@@ -384,17 +435,30 @@ export function Ramassage() {
       </>
       )}
 
-      {ramassageARepartir && (
-        <Repartition r={ramassageARepartir} precedent={precedents.find((r) => r.date < ramassageARepartir.date && r.repartition?.length) ?? null}
-          onFini={() => setARepartir(null)} />
-      )}
-
       <section aria-label="Livraisons précédentes">
         <h2>Livraisons précédentes</h2>
-        {precedents.length === 0
-          ? <EtatVide genre="ramassage" message="Aucune livraison enregistrée pour l’instant." />
-          : precedents.map((r) => <LigneRamassage key={r.id} r={r} dernier={r.id === dernier?.id} onRepartir={() => setARepartir(r.id)} />)}
+        {precedents.length === 0 && <EtatVide genre="ramassage" message="Aucune livraison enregistrée pour l’instant." />}
+        {precedents.slice(0, nbHistorique).map((r) => (
+          <LigneRamassage key={r.id} r={r} onRepartir={vieuxARepartir(r) ? () => {
+            setARepartir(r.id)
+            document.querySelector('main')?.scrollIntoView?.({ block: 'start' })
+          } : undefined} />
+        ))}
+        {precedents.length > nbHistorique && (
+          <button style={{ width: '100%' }} onClick={() => setNbHistorique((n) => n + PAS_HISTORIQUE)}>Voir les livraisons plus anciennes</button>
+        )}
       </section>
+
+      {ventesDirectes.length > 0 && (
+        <section aria-label="Ventes d’œufs sans livraison">
+          <h2>Ventes d’œufs sans livraison</h2>
+          <p className="discret" style={{ marginTop: 0 }}>Saisies directement dans « Saisir », sans passer par le bus.</p>
+          {ventesDirectes.slice(0, nbVentes).map((v) => <JourDeVentes key={v.date} jour={v} />)}
+          {ventesDirectes.length > nbVentes && (
+            <button style={{ width: '100%' }} onClick={() => setNbVentes((n) => n + PAS_HISTORIQUE)}>Voir les ventes plus anciennes</button>
+          )}
+        </section>
+      )}
     </main>
   )
 }

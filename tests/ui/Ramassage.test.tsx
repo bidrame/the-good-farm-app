@@ -343,3 +343,50 @@ describe('Livraison depuis le stock du magasin', () => {
     }))
   })
 })
+
+describe('Historique des livraisons', () => {
+  it('montre aussi les ventes d’œufs saisies directement, regroupées par jour, sans doublon avec les livraisons', () => {
+    const vente = (id: string, date: string, client_id: string, quantite: number) =>
+      ({ id, date, type: 'vente' as const, client_id, produit_id: 'p-oeufs', quantite, prix_unitaire: 2000, montant: quantite * 2000, montant_paye: 0, oeufs_par_unite: 30 })
+    const livree = { id: 'r1', date: '2026-10-29', du: '2026-10-28', lignes: [{ numero: 0, theorique: 3000, charge: 3000, matin: 0 }],
+      repartition: [{ client_id: 'c-m', plateaux: 100, prix: 2000, transaction_id: 'v-livree' }] }
+    afficher({ ramassages: [livree], transactions: [vente('v1', '2026-10-25', 'c-m', 300), vente('v2', '2026-10-25', 'c-i', 210), vente('v-livree', '2026-10-29', 'c-m', 100)] })
+    // Les ventes directes ont leur propre partie, à part des passages du bus.
+    expect(within(screen.getByRole('region', { name: 'Livraisons précédentes' })).queryByRole('article', { name: /Ventes du/ })).toBeNull()
+    const section = screen.getByRole('region', { name: 'Ventes d’œufs sans livraison' })
+    const jour = within(section).getByRole('article', { name: 'Ventes du 25/10/2026' })
+    expect(jour).toHaveTextContent('510 plateaux vendus · 1 020 000 F'.replace(/ /g, ' '))
+    expect(jour).toHaveTextContent('Moussa 300 · Ibou 210')
+    expect(within(section).queryByRole('article', { name: 'Ventes du 29/10/2026' })).toBeNull() // déjà dans la livraison
+  })
+
+  it('met tout en haut le chargement qui reste à répartir, avec le bouton pour le faire', async () => {
+    const r = { id: 'r1', date: '2026-10-30', du: '2026-10-29', lignes: [{ numero: 0, calibre: 'gros' as const, theorique: 9000, charge: 9000, matin: 0 }],
+      repartition: [{ client_id: 'c-m', calibre: 'gros' as const, plateaux: 24, prix: 2000, transaction_id: 'v-x' }] }
+    const { u } = afficher({ ramassages: [r] })
+    const rappel = screen.getByRole('region', { name: 'Livraison du 30/10/2026 à répartir' })
+    expect(rappel).toHaveTextContent('276 plateaux à répartir')
+    // Avant le reste de la page.
+    expect(rappel.compareDocumentPosition(screen.getByRole('region', { name: 'Livraisons précédentes' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await u.click(within(rappel).getByRole('button', { name: 'Répartir entre les clients' }))
+    expect(screen.queryByRole('region', { name: 'Livraison du 30/10/2026 à répartir' })).toBeNull()
+    expect(screen.getByRole('status', { name: 'Reste à répartir' })).toBeInTheDocument()
+  })
+
+  it('ne rappelle plus un vieux chargement jamais réparti quand une livraison plus récente existe', () => {
+    const l = (id: string, date: string, repartis: number) => ({ id, date, du: date, lignes: [{ numero: 0, theorique: 3000, charge: 3000, matin: 0 }],
+      repartition: repartis ? [{ client_id: 'c-m', plateaux: repartis, prix: 2000, transaction_id: `v-${id}` }] : [] })
+    afficher({ ramassages: [l('vieux', '2026-09-01', 0), l('recent', '2026-10-30', 100)] })
+    expect(screen.queryByRole('region', { name: /à répartir$/ })).toBeNull()
+  })
+
+  it('laisse répartir un vieux chargement depuis l’historique', async () => {
+    const l = (id: string, date: string, repartis: number) => ({ id, date, du: date, lignes: [{ numero: 0, theorique: 3000, charge: 3000, matin: 0 }],
+      repartition: repartis ? [{ client_id: 'c-m', plateaux: repartis, prix: 2000, transaction_id: `v-${id}` }] : [] })
+    const { u } = afficher({ ramassages: [l('vieux', '2026-09-01', 0), l('recent', '2026-10-30', 100)] })
+    const boutons = within(screen.getByRole('region', { name: 'Livraisons précédentes' })).getAllByRole('button', { name: 'Répartir' })
+    expect(boutons).toHaveLength(1) // seul le vieux chargement n'est pas fini
+    await u.click(boutons[0])
+    expect(screen.getByRole('status', { name: 'Reste à répartir' })).toHaveTextContent('100 plateaux')
+  })
+})

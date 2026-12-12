@@ -5,14 +5,18 @@ import type { Client } from '../../lib/types'
 
 const MAX_SUGGESTIONS = 6
 
-/** Recherche d'un client dès 2 lettres ; ajout rapide sans doublon : même nom impossible, nom proche à confirmer. */
-export function ChampClient({ libelle, clients, valeur, onChange, onAjouter, erreur }: {
+/**
+ * Recherche d'un client dès 2 lettres ; ajout rapide sans doublon : même nom impossible, nom proche à confirmer.
+ * Tant que rien n'est tapé, les derniers servis (`recents`) se choisissent d'un toucher.
+ */
+export function ChampClient({ libelle, clients, valeur, onChange, onAjouter, erreur, recents = [] }: {
   libelle: string
   clients: Client[]
   valeur: string | null
   onChange: (id: string | null) => void
   onAjouter: (nom: string) => void
   erreur?: string
+  recents?: Client[]
 }) {
   const choisi = clients.find((c) => c.id === valeur)
   const [texte, setTexte] = useState('')
@@ -43,6 +47,11 @@ export function ChampClient({ libelle, clients, valeur, onChange, onAjouter, err
         {libelle}
         <input value={texte} onChange={(e) => { setTexte(e.target.value); setConfirmer(false) }} autoComplete="off" aria-invalid={!!erreur} />
       </label>
+      {recherche.length < 2 && recents.length > 0 && (
+        <div className="puces" role="group" aria-label="Les derniers" style={{ marginTop: -4, marginBottom: 6 }}>
+          {recents.map((c) => <button type="button" key={c.id} onClick={() => onChange(c.id)}>{c.nom}</button>)}
+        </div>
+      )}
       {(suggestions.length > 0 || (recherche.length >= 2 && !existeDeja)) && (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: -4, marginBottom: 6 }}>
           {suggestions.map((c) => (

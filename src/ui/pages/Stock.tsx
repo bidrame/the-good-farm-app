@@ -2,7 +2,7 @@ import { Link } from 'react-router-dom'
 import { useDonnees } from '../../data/useDonnees'
 import { boxesFerme } from '../../lib/calculs/boxes'
 import { CALIBRES, cle, mouvementsStock, nomCle, ORDRE_CLES, parCalibre, stockParCalibre, type CleCalibre } from '../../lib/calculs/calibres'
-import { decomposer, OEUFS_PAR_PLATEAU, stockOeufs } from '../../lib/calculs/oeufs'
+import { decomposer, OEUFS_PAR_PLATEAU, plateauxComplets, stockOeufs } from '../../lib/calculs/oeufs'
 import { formatDate } from '../../lib/format'
 import { EtatVide, Titre } from '../composants/Pastille'
 
@@ -16,7 +16,7 @@ function Calibres({ oeufs, signe = '' }: { oeufs: Partial<Record<CleCalibre, num
   return (
     <span className="calibres-ligne">
       {ORDRE_CLES.filter((k) => oeufs[k]).map((k) => (
-        <span key={k}><span className={`pastille-calibre ${k}`}>{nomCle(k)}</span> {signe}{Math.floor(oeufs[k]! / OEUFS_PAR_PLATEAU)}</span>
+        <span key={k}><span className={`pastille-calibre ${k}`}>{nomCle(k)}</span> {signe}{plateauxComplets(oeufs[k]!)}</span>
       ))}
     </span>
   )
@@ -67,9 +67,9 @@ export function Stock() {
             <div className="ligne" style={{ padding: 0 }}>
               <strong>{jourSemaine(j.date)} {formatDate(j.date)}</strong>
               <span>
-                {entre > 0 && <strong className="entree">+{Math.floor(entre / OEUFS_PAR_PLATEAU)}</strong>}
+                {entre > 0 && <strong className="entree">+{plateauxComplets(entre)}</strong>}
                 {entre > 0 && sorti > 0 && ' · '}
-                {sorti > 0 && <strong className="sortie">−{Math.floor(sorti / OEUFS_PAR_PLATEAU)}</strong>}
+                {sorti > 0 && <strong className="sortie">−{plateauxComplets(sorti)}</strong>}
                 <span className="discret"> plateaux</span>
               </span>
             </div>

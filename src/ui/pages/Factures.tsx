@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
-import { facturePdf, numeroWhatsApp, telecharger } from '../../lib/pdfFacture'
+import { facturePdf, numeroWhatsApp } from '../../lib/pdfFacture'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useDonnees } from '../../data/useDonnees'
 import {
@@ -70,7 +70,7 @@ export function Factures() {
         </div>
       )}
       <Link to="/factures/nouvelle" className="bouton-lien principal">Nouvelle facture</Link>
-      <Link to="/ventes" className="bouton-lien" style={{ marginTop: 8 }}>Facturer depuis la liste des ventes</Link>
+      <Link to="/ventes" className="bouton-lien secondaire" style={{ marginTop: 8 }}>Facturer depuis la liste des ventes</Link>
       <Link to="/factures/reglages" className="carte lien-carte" style={{ marginTop: 10 }}>
         <span><strong>Mes informations de facturation</strong><span className="discret" style={{ display: 'block' }}>NINEA, RCCM, adresse, cachet, signature</span></span>
       </Link>
@@ -405,7 +405,9 @@ export function FactureFiche() {
   const facture = factures.find((f) => f.id === id && !f.supprime_le)
   const doc = useRef<HTMLDivElement>(null)
   const pdf = useRef<{ cle: string; fichier: Promise<File> } | null>(null)
-  const [envoi, setEnvoi] = useState<'pret' | 'prepare' | 'erreur' | 'relancer'>('pret')
+  const [envoi, setEnvoi] = useState<'pret' | 'prepare' | 'erreur' | 'relancer' | 'manuel'>('pret')
+  // Téléphones sans partage de fichiers : le PDF à enregistrer, puis WhatsApp à ouvrir, chacun par un vrai toucher.
+  const [pdfManuel, setPdfManuel] = useState<{ url: string; nom: string } | null>(null)
   // Le PDF est préparé à l'avance : le partage doit partir dans la foulée du toucher, sinon le téléphone le refuse.
   const cle = facture ? JSON.stringify([facture.numero, facture.client_nom, facture.tampon_paye, facture.montant, facture.lignes.length, facturation.signature?.length]) : ''
   useEffect(() => {
@@ -441,9 +443,11 @@ export function FactureFiche() {
           if ((e as Error).name !== 'AbortError') throw e
         }
       } else {
-        // Sans partage de fichiers (ordinateur) : le PDF est téléchargé et WhatsApp s'ouvre avec le message.
-        telecharger(fichier)
-        window.open(`https://wa.me/${tel}?text=${texte}`, '_blank', 'noopener')
+        // Sans partage de fichiers (certains navigateurs Android, ordinateur) : ouvrir WhatsApp après la préparation
+        // serait bloqué par le téléphone. On montre deux boutons : enregistrer le PDF, puis ouvrir WhatsApp.
+        if (pdfManuel) URL.revokeObjectURL(pdfManuel.url)
+        setPdfManuel({ url: URL.createObjectURL(fichier), nom: fichier.name })
+        return setEnvoi('manuel')
       }
       setEnvoi('pret')
     } catch {
@@ -463,6 +467,14 @@ export function FactureFiche() {
           </button>
         </div>
         {envoi === 'relancer' && <p className="discret" role="status">Le PDF est prêt : touchez encore « Toucher pour envoyer », puis choisissez WhatsApp.</p>}
+        {envoi === 'manuel' && pdfManuel && (
+          <div className="carte" role="status" aria-label="Envoi en deux étapes">
+            <p style={{ marginTop: 0 }}>Ce téléphone ne peut pas joindre le PDF tout seul. Faites-le en deux touchers :</p>
+            <a className="bouton-lien secondaire" href={pdfManuel.url} download={pdfManuel.nom}>1. Enregistrer le PDF</a>
+            <a className="bouton-lien principal" style={{ marginTop: 8 }} href={`https://wa.me/${tel}?text=${texte}`} target="_blank" rel="noreferrer">2. Ouvrir WhatsApp</a>
+            <p className="discret" style={{ marginBottom: 0 }}>Dans WhatsApp, touchez le trombone 📎, puis « Document », et choisissez « {pdfManuel.nom} ».</p>
+          </div>
+        )}
         {envoi === 'erreur' && (
           <p className="erreur" role="alert">
             Le PDF n’a pas pu être préparé. <a href={`https://wa.me/${tel}?text=${texte}`} target="_blank" rel="noreferrer">Envoyer seulement le message</a>, ou utilisez « Imprimer / PDF ».

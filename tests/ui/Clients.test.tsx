@@ -54,10 +54,14 @@ describe('Clients et crédits', () => {
     expect(screen.getByText('Paiement enregistré')).toBeInTheDocument()
   })
 
-  it('propose un rappel WhatsApp avec le solde', () => {
+  it('envoie le relevé sur WhatsApp : ventes impayées et reste à payer', () => {
     afficher('/clients/c-dame')
-    const lien = screen.getByRole('link', { name: 'Rappel WhatsApp' })
-    expect(lien.getAttribute('href')).toMatch(/^https:\/\/wa\.me\/221771234567\?text=Bonjour%20Dame/)
+    const lien = screen.getByRole('link', { name: 'Envoyer le relevé sur WhatsApp' })
+    const href = lien.getAttribute('href')!
+    expect(href).toMatch(/^https:\/\/wa\.me\/221771234567\?text=Bonjour%20Dame/)
+    const texte = decodeURIComponent(href.split('text=')[1]).replace(/\s/g, ' ')
+    expect(texte).toContain('voici votre relevé The Good Farm')
+    expect(texte).toContain('Reste à payer : 11 000 FCFA')
   })
 
   it('remplit tout le solde en un toucher', async () => {

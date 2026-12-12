@@ -14,13 +14,13 @@ beforeEach(() => {
 })
 afterEach(() => vi.useRealTimers())
 
-function afficher(chemin: string) {
+function afficher(chemin: string, sans: ReturnType<typeof tx>[] = []) {
   const dep = (id: string, date: string, f: string, montant: number, paye = 0) =>
     tx({ id, date, type: 'depense', client_id: f, produit_id: 'p-alim', prix_unitaire: montant, montant_paye: paye })
   const donnees = {
     clients: [client('f-sow', 'Aliment Sow'), client('f-sen', 'Senelec'), client('c-dame', 'Dame')],
     produits: [produit('p-alim', 'Aliment pondeuse', 'depense')],
-    transactions: [dep('d1', '2026-09-01', 'f-sow', 300000, 100000), dep('d2', '2026-10-21', 'f-sen', 20000), dep('d3', '2026-10-01', 'f-sen', 5000, 5000)],
+    transactions: [dep('d1', '2026-09-01', 'f-sow', 300000, 100000), dep('d2', '2026-10-21', 'f-sen', 20000), dep('d3', '2026-10-01', 'f-sen', 5000, 5000), ...sans],
     paiements: [paiement({ id: 'pc', client_id: 'f-sen', montant: 999, sens: 'client' })],
   }
   const enregistrer = vi.fn(async (_t: string, l: Record<string, unknown>) => (l.id as string) ?? 'x')
@@ -59,5 +59,17 @@ describe('Fournisseurs et dettes', () => {
     expect(esp(recap.textContent)).toContain('Reste à payer50 000 F')
     await u.click(within(recap).getByRole('button', { name: 'Valider' }))
     expect(enregistrer).toHaveBeenCalledWith('paiements', expect.objectContaining({ client_id: 'f-sow', montant: 150000, sens: 'fournisseur' }))
+  })
+
+  it('compte les dépenses sans fournisseur dans le total et permet de les rattacher', async () => {
+    const sans = tx({ id: 'd4', date: '2026-10-15', type: 'depense', client_id: null, produit_id: 'p-alim', prix_unitaire: 80000, montant_paye: 30000 })
+    const { u, enregistrer } = afficher('/fournisseurs', [sans])
+    expect(esp(screen.getByTestId('total-a-payer').textContent)).toBe('270 000 F')
+    const zone = screen.getByRole('region', { name: 'Sans fournisseur' })
+    expect(esp(zone.textContent)).toContain('50 000 F')
+    const choix = within(zone).getByRole('combobox')
+    await u.selectOptions(choix, 'f-sow')
+    await u.click(within(zone).getByRole('button', { name: 'Rattacher' }))
+    expect(enregistrer).toHaveBeenCalledWith('transactions', expect.objectContaining({ id: 'd4', client_id: 'f-sow' }))
   })
 })

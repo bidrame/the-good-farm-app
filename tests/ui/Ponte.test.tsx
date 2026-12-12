@@ -50,9 +50,13 @@ describe('Ponte du jour', () => {
     expect(t).toHaveClass('mauvais')
   })
 
-  it('rend la mortalité facultative', () => {
-    afficher()
-    expect(within(carte('BANDE 4')).getByLabelText('Morts (facultatif)')).toBeInTheDocument()
+  it('replie les œufs cassés et les poules mortes tant qu’il n’y a rien à noter', async () => {
+    const { u } = afficher()
+    const c = carte('BANDE 4')
+    expect(within(c).queryByLabelText('Poules mortes')).toBeNull()
+    await u.click(within(c).getByRole('button', { name: /œufs cassés ou des poules mortes/ }))
+    expect(within(c).getByLabelText('Œufs cassés')).toBeInTheDocument()
+    expect(within(c).getByLabelText('Poules mortes')).toBeInTheDocument()
   })
 
   it('peut compter en cartons de 12 plateaux', async () => {
@@ -69,8 +73,9 @@ describe('Ponte du jour', () => {
     const c = carte('BANDE 4')
     await u.type(within(c).getByLabelText('Plateaux de 30'), '16')
     await u.type(within(c).getByLabelText('+ œufs'), '24')
-    await u.type(within(c).getByLabelText('Perdus'), '6')
-    await u.type(within(c).getByLabelText('Morts (facultatif)'), '1')
+    await u.click(within(c).getByRole('button', { name: /œufs cassés ou des poules mortes/ }))
+    await u.type(within(c).getByLabelText('Œufs cassés'), '6')
+    await u.type(within(c).getByLabelText('Poules mortes'), '1')
     await u.type(within(c).getByLabelText('Aliment (kg)'), '65')
     await continuer(u)
     const recap = screen.getByRole('region', { name: 'Récapitulatif' })

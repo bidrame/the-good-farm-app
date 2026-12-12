@@ -48,7 +48,7 @@ describe('Saisir une vente', () => {
   it('montre un récapitulatif avant d’enregistrer, puis enregistre', async () => {
     const { u, enregistrer } = afficher()
     await venteOeufs(u)
-    await u.click(screen.getByRole('button', { name: 'Rien (crédit)' }))
+    await u.click(screen.getByRole('button', { name: 'À crédit' }))
     await continuer(u)
     const recap = screen.getByRole('region', { name: 'Récapitulatif' })
     expect(esp(recap.textContent)).toContain('Babacar')
@@ -212,7 +212,7 @@ describe('Saisir une dépense', () => {
     await u.click(screen.getByRole('button', { name: 'Dépense' }))
     await u.click(screen.getByRole('button', { name: 'Aliment pondeuse' }))
     await u.type(screen.getByLabelText('Quantité'), '4')
-    await u.click(screen.getByRole('button', { name: 'Rien (à payer)' }))
+    await u.click(screen.getByRole('button', { name: 'À payer plus tard' }))
     await continuer(u)
     expect(screen.getByText('Fournisseur obligatoire pour l’aliment')).toBeInTheDocument()
     await u.type(screen.getByLabelText('Fournisseur'), 'dam')
@@ -293,5 +293,21 @@ describe('Sans réseau', () => {
     await continuer(u)
     await valider(u)
     expect(screen.getByRole('status')).toHaveTextContent(/gardée sur le téléphone/)
+  })
+})
+
+describe('Derniers clients', () => {
+  it('propose les derniers clients servis, du plus récent au plus ancien, à choisir d’un toucher avec leur prix', async () => {
+    const { u } = afficher()
+    const derniers = screen.getByRole('group', { name: 'Les derniers' })
+    expect(within(derniers).getAllByRole('button').map((b) => b.textContent)).toEqual(['Ass', 'Dame', 'Babacar'])
+    await u.click(within(derniers).getByRole('button', { name: 'Babacar' }))
+    expect(screen.getByText('Babacar')).toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Les derniers' })).toBeNull()
+  })
+
+  it('ne propose pas les clients pour une dépense', () => {
+    afficher({}, ferme(), '/saisir?type=depense')
+    expect(screen.queryByRole('group', { name: 'Les derniers' })).toBeNull()
   })
 })

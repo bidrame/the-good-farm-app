@@ -2,6 +2,9 @@ import type { Conditionnement, Ponte, Produit, StockDepart, Transaction } from '
 
 export const OEUFS_PAR_PLATEAU = 30
 
+/** Plateaux pleins seulement : un plateau entamé ne part pas dans le bus. Même arrondi sur toutes les pages. */
+export const plateauxComplets = (oeufs: number) => Math.floor(oeufs / OEUFS_PAR_PLATEAU)
+
 export const CONDITIONNEMENTS_DEFAUT: Conditionnement[] = [
   { nom: 'Plateau de 30', oeufs: 30 },
   { nom: 'Carton de 12 plateaux', oeufs: 360 },
