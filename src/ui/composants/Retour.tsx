@@ -11,6 +11,7 @@ function parente(chemin: string): [string, string] | null {
   const fiche = chemin.match(/^\/(clients|bandes|fournisseurs)\/.+/)
   if (fiche) return [`/${fiche[1]}`, { clients: 'Clients', bandes: 'Bandes', fournisseurs: 'Fournisseurs' }[fiche[1]]!]
   if (chemin === '/alertes') return ['/', 'Accueil']
+  if (chemin === '/stock/recompter') return ['/stock', 'Stock']
   if (estDansPlus(chemin)) return ['/plus', 'Plus']
   return null
 }

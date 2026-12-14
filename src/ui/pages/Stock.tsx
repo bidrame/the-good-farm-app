@@ -5,6 +5,7 @@ import { CALIBRES, cle, manquesParCalibre, mouvementsStock, NOM_CALIBRE, nomCle,
 import { decomposer, OEUFS_PAR_PLATEAU, plateauxComplets, stockOeufs } from '../../lib/calculs/oeufs'
 import { formatDate } from '../../lib/format'
 import { EtatVide, Titre } from '../composants/Pastille'
+import { Inventaire } from './Reglages'
 
 function enPlateaux(oeufs: number): string {
   const { lots, restants } = decomposer(oeufs, OEUFS_PAR_PLATEAU)
@@ -59,10 +60,11 @@ export function Stock() {
       {CALIBRES.filter((c) => manques[c]).map((c) => (
         <p key={c} role="alert" className="avertissement-calibre">
           <strong>{NOM_CALIBRE[c]} à vérifier :</strong> {plateauxComplets(manques[c]!)} plateaux de {NOM_CALIBRE[c].toLowerCase()} notés vendus de plus que ramassés depuis l’inventaire du {formatDate(depart.date)}.
-          {' '}Cherchez une vente en double ou notée dans le mauvais calibre (Historique), ou refaites l’inventaire du magasin.
+          {' '}Cherchez une vente en double ou notée dans le mauvais calibre (<Link to="/historique">Historique</Link>), ou <Link to="/stock/recompter">recomptez le magasin</Link>.
         </p>
       ))}
-      <Link to="/livraison" className="bouton-lien" style={{ marginBottom: 12 }}>Préparer une livraison</Link>
+      <Link to="/livraison" className="bouton-lien" style={{ marginBottom: 8 }}>Préparer une livraison</Link>
+      <Link to="/stock/recompter" className="bouton-lien secondaire" style={{ marginBottom: 12 }}>Recompter le magasin</Link>
 
       <h2>Jour par jour</h2>
       {jours.length === 0 && <p className="discret">Pas encore de mouvement depuis l’inventaire.</p>}
@@ -107,6 +109,16 @@ export function Stock() {
         </div>
         <Calibres oeufs={inventaire} />
       </article>
+    </main>
+  )
+}
+
+/** Recompter le magasin depuis la page Stock, sans passer par les Réglages. */
+export function RecompterMagasin() {
+  return (
+    <main>
+      <Titre genre="stock">Recompter le magasin</Titre>
+      <Inventaire />
     </main>
   )
 }

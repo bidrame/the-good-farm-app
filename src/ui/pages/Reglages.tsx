@@ -5,11 +5,12 @@ import { useDonnees } from '../../data/useDonnees'
 import { SEUILS_DEFAUT } from '../../lib/calculs/alertes'
 import { CONDITIONNEMENTS_DEFAUT, OEUFS_PAR_PLATEAU, enOeufs } from '../../lib/calculs/oeufs'
 import { COURBE_DEFAUT } from '../../lib/calculs/ponte'
-import { CALIBRES, NOM_CALIBRE } from '../../lib/calculs/calibres'
+import { CALIBRES, NOM_CALIBRE, stockParCalibre } from '../../lib/calculs/calibres'
+import { boxesFerme } from '../../lib/calculs/boxes'
 import { bandesEnProduction } from '../../lib/calculs/bandes'
 import { produitsDirects } from '../../lib/calculs/bilans'
 import { moyenneOeufs7 } from '../../lib/calculs/suiviOeufs'
-import { aujourdhui, formatDate } from '../../lib/format'
+import { ajouterJours, aujourdhui, formatDate } from '../../lib/format'
 import { BoxesEtOuvriers } from '../composants/BoxesEtOuvriers'
 import { ChampMontant } from '../composants/communs'
 import { useAnnuler } from '../composants/Annuler'
@@ -260,35 +261,68 @@ function Conditionnements() {
   )
 }
 
-function Inventaire() {
-  const { reglages, enregistrer } = useDonnees()
-  const depart = reglages[0]?.stock_depart
-  const [parCalibre, setParCalibre] = useState<Partial<Record<Calibre, number | null>>>({})
-  const [plateaux, setPlateaux] = useState<number | null>(null)
-  const [restants, setRestants] = useState<number | null>(null)
+type CleInventaire = Calibre | 'plateaux' | 'restants'
+
+/**
+ * Inventaire (ou recomptage) du magasin. Les champs proposent ce que l'appli croit avoir au magasin à cette date :
+ * on ne corrige que ce qui est faux. « Hier soir » date le compte de la veille, pour que la ponte et les ventes
+ * d'aujourd'hui, saisies plus tard, s'y ajoutent.
+ */
+export function Inventaire() {
+  const { reglages, enregistrer, ponte, transactions, produits, bandes } = useDonnees()
+  const r = reglages[0]
+  const depart = r?.stock_depart
+  const [quand, setQuand] = useState<'soir' | 'hier'>('soir')
+  const [saisi, setSaisi] = useState<Partial<Record<CleInventaire, number | null>>>({})
   const [fait, setFait] = useState(false)
-  const tries = Object.fromEntries(CALIBRES.filter((c) => parCalibre[c]).map((c) => [c, parCalibre[c]! * OEUFS_PAR_PLATEAU]))
-  const total = Object.values(tries).reduce((s, n) => s + n, 0) + enOeufs(plateaux ?? 0, OEUFS_PAR_PLATEAU, restants ?? 0)
+  const date = quand === 'hier' ? ajouterJours(aujourdhui(), -1) : aujourdhui()
+
+  const propose: Partial<Record<CleInventaire, number>> = {}
+  if (depart && depart.date <= date) {
+    const jusqua = (x: { date: string }) => x.date <= date
+    const s = stockParCalibre({ pontes: ponte.filter(jusqua), transactions: transactions.filter(jusqua), produits, depart, bandes, boxes: boxesFerme(r, bandes) })
+    for (const c of CALIBRES) if (s[c]) propose[c] = Math.floor(s[c]! / OEUFS_PAR_PLATEAU)
+    if (s.autre) {
+      propose.plateaux = Math.floor(s.autre / OEUFS_PAR_PLATEAU)
+      if (s.autre % OEUFS_PAR_PLATEAU) propose.restants = s.autre % OEUFS_PAR_PLATEAU
+    }
+  }
+  const valeur = (k: CleInventaire): number | null => (k in saisi ? saisi[k] ?? null : propose[k] ?? null)
+  const changer = (k: CleInventaire) => (v: number | null) => { setSaisi((x) => ({ ...x, [k]: v })); setFait(false) }
+  const tries = Object.fromEntries(CALIBRES.filter((c) => valeur(c)).map((c) => [c, valeur(c)! * OEUFS_PAR_PLATEAU]))
+  const total = Object.values(tries).reduce((s, n) => s + n, 0) + enOeufs(valeur('plateaux') ?? 0, OEUFS_PAR_PLATEAU, valeur('restants') ?? 0)
   return (
     <section className="sous-rubrique" aria-label="Inventaire des œufs">
       <h3>Inventaire des œufs</h3>
       <p className="discret" style={{ marginTop: 0 }}>
-        Comptez les plateaux au magasin ce soir, par calibre : l’appli suivra ensuite le stock toute seule (ponte de chaque box selon son calibre − ventes).
+        Comptez les plateaux au magasin, par calibre : l’appli suivra ensuite le stock toute seule (ponte de chaque box selon son calibre − ventes).
+        {Object.keys(propose).length > 0 && ' Les chiffres proposés sont ceux de l’appli : corrigez seulement ceux qui sont faux.'}
         {depart && ` Dernier inventaire : ${depart.oeufs} œufs le ${formatDate(depart.date)}.`}
+      </p>
+      <span className="discret" id="inventaire-quand">Compté</span>
+      <div className="puces" role="group" aria-labelledby="inventaire-quand" style={{ marginBottom: 4 }}>
+        {([['soir', 'Ce soir'], ['hier', 'Hier soir']] as const).map(([v, l]) => (
+          <button key={v} type="button" className={quand === v ? 'choisi' : ''} aria-pressed={quand === v} onClick={() => { setQuand(v); setFait(false) }}>{l}</button>
+        ))}
+      </div>
+      <p className="discret" style={{ margin: '0 0 8px' }}>
+        {quand === 'hier'
+          ? `Compte du ${formatDate(date)} au soir : la ponte et les ventes d’aujourd’hui s’y ajouteront quand elles seront saisies.`
+          : 'Comptez une fois la ponte et les ventes du jour saisies : elles sont comprises dans ce compte.'}
       </p>
       <div className="grille3">
         {CALIBRES.map((c) => (
-          <ChampMontant key={c} libelle={NOM_CALIBRE[c]} suffixe="plateaux" valeur={parCalibre[c] ?? null}
-            onChange={(v) => { setParCalibre((x) => ({ ...x, [c]: v })); setFait(false) }} />
+          <ChampMontant key={c} libelle={NOM_CALIBRE[c]} suffixe="plateaux" valeur={valeur(c)} onChange={changer(c)} />
         ))}
       </div>
       <p className="discret" style={{ margin: '0 0 4px' }}>Œufs non triés (facultatif)</p>
       <div className="grille2">
-        <ChampMontant libelle="Plateaux de 30" valeur={plateaux} onChange={(v) => { setPlateaux(v); setFait(false) }} />
-        <ChampMontant libelle="+ œufs" valeur={restants} onChange={(v) => { setRestants(v); setFait(false) }} />
+        <ChampMontant libelle="Plateaux de 30" valeur={valeur('plateaux')} onChange={changer('plateaux')} />
+        <ChampMontant libelle="+ œufs" valeur={valeur('restants')} onChange={changer('restants')} />
       </div>
       <button className="principal" onClick={async () => {
-        await enregistrer('reglages', { id: 1, stock_depart: { date: aujourdhui(), oeufs: total, ...(Object.keys(tries).length ? { par_calibre: tries } : {}) } })
+        await enregistrer('reglages', { id: 1, stock_depart: { date, oeufs: total, ...(Object.keys(tries).length ? { par_calibre: tries } : {}) } })
+        setSaisi({})
         setFait(true)
       }}>Enregistrer l’inventaire</button>
       {fait && <p className="ok">Inventaire enregistré ✓</p>}

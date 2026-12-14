@@ -29,7 +29,7 @@ import { Ramassage } from './ui/pages/Ramassage'
 import { Rapports } from './ui/pages/Rapports'
 import { Reglages } from './ui/pages/Reglages'
 import { Saisir } from './ui/pages/Saisir'
-import { Stock } from './ui/pages/Stock'
+import { RecompterMagasin, Stock } from './ui/pages/Stock'
 import { VentesDepenses } from './ui/pages/VentesDepenses'
 import './ui/theme.css'
 
@@ -146,6 +146,7 @@ export function Pages() {
         <Route path="/alertes" element={<Alertes />} />
         <Route path="/caisse" element={<Caisse />} />
         <Route path="/stock" element={<Stock />} />
+        <Route path="/stock/recompter" element={<RecompterMagasin />} />
         <Route path="/livraison" element={<Ramassage />} />
         <Route path="/ramassage" element={<Ramassage />} />
         <Route path="/plus" element={<Plus />} />
