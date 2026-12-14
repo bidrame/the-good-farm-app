@@ -3,9 +3,12 @@ import { useDonnees } from '../data/useDonnees'
 import { calculerAlertes, type Alerte } from '../lib/calculs/alertes'
 import { etatAliment, JOURS_ALERTE_ALIMENT } from '../lib/calculs/aliment'
 import { bandesEnProduction } from '../lib/calculs/bandes'
+import { boxesFerme } from '../lib/calculs/boxes'
+import { CALIBRES, manquesParCalibre, NOM_CALIBRE } from '../lib/calculs/calibres'
+import { plateauxComplets } from '../lib/calculs/oeufs'
 import { dettesFournisseurs } from '../lib/calculs/dettes'
 import { fiabiliteEffectif } from '../lib/calculs/effectifs'
-import { ajouterJours, aujourdhui } from '../lib/format'
+import { ajouterJours, aujourdhui, formatDate } from '../lib/format'
 
 export type AlerteAction = Alerte & { cle: string; action: { libelle: string; vers: string } | null }
 
@@ -22,6 +25,7 @@ function actionDe(a: Alerte): AlerteAction['action'] {
     case 'ponte_en_baisse': case 'mortalite': case 'reforme_a_planifier': return a.bande_id ? { libelle: 'Voir la bande', vers: `/bandes/${a.bande_id}` } : null
     case 'dette_ancienne': return { libelle: 'Voir la dette', vers: '/fournisseurs' }
     case 'sauvegarde': return { libelle: 'Exporter', vers: '/export' }
+    case 'stock_calibre': return { libelle: 'Voir le stock', vers: '/stock' }
     case 'aliment_bas': return { libelle: 'Voir l’aliment', vers: '/aliment' }
     default: return null
   }
@@ -46,6 +50,14 @@ export function useAlertes() {
       niveau: 'attention', code: 'effectif_a_verifier', bande_id: aVerifier[0].id,
       message: `Effectif à vérifier : ${aVerifier.map((b) => b.nom).join(', ')}. La ponte ne correspond pas au nombre de poules noté ; recomptez pour des taux fiables`,
     })
+  if (r?.stock_depart) {
+    const manques = manquesParCalibre({ pontes: ponte, transactions, produits, depart: r.stock_depart, bandes, boxes: boxesFerme(r, bandes) })
+    for (const c of CALIBRES) if (manques[c])
+      brutes.push({
+        niveau: 'attention', code: 'stock_calibre',
+        message: `Stock de ${NOM_CALIBRE[c]} à vérifier : ${plateauxComplets(manques[c]!)} plateaux notés vendus de plus que ramassés depuis l’inventaire du ${formatDate(r.stock_depart.date)}. Une vente en double ou dans le mauvais calibre ?`,
+      })
+  }
   const aliment = etatAliment({ transactions, pontes: ponte, produits, reglage: r?.aliment }, ref)
   if (aliment.jours != null && aliment.jours <= (r?.aliment?.jours_alerte || JOURS_ALERTE_ALIMENT))
     brutes.push({

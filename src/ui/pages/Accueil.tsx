@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import { useDonnees } from '../../data/useDonnees'
 import { bandesEnProduction } from '../../lib/calculs/bandes'
 import { boxesFerme } from '../../lib/calculs/boxes'
-import { CALIBRES, nomCle, ORDRE_CLES, stockParCalibre } from '../../lib/calculs/calibres'
+import { CALIBRES, manquesParCalibre, nomCle, NOM_CALIBRE, ORDRE_CLES, stockParCalibre } from '../../lib/calculs/calibres'
 import { tresorerieMois } from '../../lib/calculs/bilans'
 import { soldesClients } from '../../lib/calculs/credits'
 import { OEUFS_PAR_PLATEAU, plateauxComplets, decomposer, stockOeufs } from '../../lib/calculs/oeufs'
@@ -34,7 +34,9 @@ export function Accueil() {
   const nomMois = NOMS_MOIS[Number(ref.slice(5, 7)) - 1]
 
   const stock = r?.stock_depart ? Math.max(0, stockOeufs({ pontes: ponte, transactions, produits, depart: r.stock_depart })) : null
-  const calibres = r?.stock_depart ? stockParCalibre({ pontes: ponte, transactions, produits, depart: r.stock_depart, bandes, boxes: boxesFerme(r, bandes) }) : {}
+  const donneesStock = r?.stock_depart ? { pontes: ponte, transactions, produits, depart: r.stock_depart, bandes, boxes: boxesFerme(r, bandes) } : null
+  const calibres = donneesStock ? stockParCalibre(donneesStock) : {}
+  const manques = donneesStock ? manquesParCalibre(donneesStock) : {}
   const enProd = bandesEnProduction(bandes, ponte, ref)
   const ponteDuJour = ponte.filter((p) => p.date === ref && !p.supprime_le)
   const saisies = enProd.filter((b) => ponteDuJour.some((p) => p.bande_id === b.id)).length
@@ -70,11 +72,11 @@ export function Accueil() {
           <Link to="/stock" className="bloc-lien">
             <span className="bloc-titre"><Pastille genre="stock" petite />Œufs au magasin<IconChevronRight className="chevron" size={18} aria-hidden="true" /></span>
             <span className="bloc-chiffre" data-testid="stock">{enPlateaux(stock)}</span>
-            {CALIBRES.some((c) => calibres[c]) && (
+            {CALIBRES.some((c) => calibres[c] || manques[c]) && (
               <span className="stock-calibres" aria-label="Stock par calibre">
-                {ORDRE_CLES.filter((k) => calibres[k]).map((k) => (
-                  <span key={k}><span className={`pastille-calibre ${k}`}>{nomCle(k)}</span> {plateauxComplets(calibres[k]!)}</span>
-                ))}
+                {ORDRE_CLES.map((k) => k !== 'autre' && manques[k]
+                  ? <span key={k} className="calibre-manque" title="À vérifier"><span className={`pastille-calibre ${k}`}>{NOM_CALIBRE[k]}</span> −{plateauxComplets(manques[k]!)} ⚠</span>
+                  : calibres[k] ? <span key={k}><span className={`pastille-calibre ${k}`}>{nomCle(k)}</span> {plateauxComplets(calibres[k]!)}</span> : null)}
               </span>
             )}
           </Link>

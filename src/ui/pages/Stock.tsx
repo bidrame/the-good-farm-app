@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useDonnees } from '../../data/useDonnees'
 import { boxesFerme } from '../../lib/calculs/boxes'
-import { CALIBRES, cle, mouvementsStock, nomCle, ORDRE_CLES, parCalibre, stockParCalibre, type CleCalibre } from '../../lib/calculs/calibres'
+import { CALIBRES, cle, manquesParCalibre, mouvementsStock, NOM_CALIBRE, nomCle, ORDRE_CLES, parCalibre, stockParCalibre, type CleCalibre } from '../../lib/calculs/calibres'
 import { decomposer, OEUFS_PAR_PLATEAU, plateauxComplets, stockOeufs } from '../../lib/calculs/oeufs'
 import { formatDate } from '../../lib/format'
 import { EtatVide, Titre } from '../composants/Pastille'
@@ -42,6 +42,7 @@ export function Stock() {
   const boxes = boxesFerme(reglages[0], bandes)
   const total = Math.max(0, stockOeufs({ pontes: ponte, transactions, produits, depart }))
   const parCal = stockParCalibre({ pontes: ponte, transactions, produits, depart, bandes, boxes })
+  const manques = manquesParCalibre({ pontes: ponte, transactions, produits, depart, bandes, boxes })
   const jours = mouvementsStock({ pontes: ponte, transactions, produits, depart, bandes, boxes })
   const inventaire: Partial<Record<CleCalibre, number>> = { ...depart.par_calibre }
   const tries = CALIBRES.reduce((s, c) => s + (depart.par_calibre?.[c] ?? 0), 0)
@@ -55,6 +56,12 @@ export function Stock() {
         <div className="grand">{enPlateaux(total)}</div>
         <div className="calibres-vedette"><Calibres oeufs={parCal} /></div>
       </section>
+      {CALIBRES.filter((c) => manques[c]).map((c) => (
+        <p key={c} role="alert" className="avertissement-calibre">
+          <strong>{NOM_CALIBRE[c]} à vérifier :</strong> {plateauxComplets(manques[c]!)} plateaux de {NOM_CALIBRE[c].toLowerCase()} notés vendus de plus que ramassés depuis l’inventaire du {formatDate(depart.date)}.
+          {' '}Cherchez une vente en double ou notée dans le mauvais calibre (Historique), ou refaites l’inventaire du magasin.
+        </p>
+      ))}
       <Link to="/livraison" className="bouton-lien" style={{ marginBottom: 12 }}>Préparer une livraison</Link>
 
       <h2>Jour par jour</h2>

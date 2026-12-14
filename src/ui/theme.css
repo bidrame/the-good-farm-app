@@ -404,3 +404,7 @@ a.bouton-lien.principal { background: var(--vert); border-color: var(--vert); co
   .fd-bandeau, .fd-lettres, .fd-table td { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .fd-tampon .cachet, .fd-sig .signature, .tampon-paye { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 }
+
+/* Calibre tombé sous zéro : on le garde visible, à vérifier. */
+.calibre-manque { color: var(--danger, #b3261e); font-weight: 700; }
+.avertissement-calibre { background: #fdf0e1; border-left: 4px solid #c77700; border-radius: 8px; padding: 10px 12px; margin: 0 0 12px; line-height: 1.4; }

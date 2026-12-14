@@ -84,4 +84,16 @@ describe('Stock du magasin par calibre', () => {
     expect(s.autre).toBeUndefined()
     expect((s.gros ?? 0) + (s.petit ?? 0)).toBe(1500 + 900 - 600)
   })
+
+  it('un calibre vendu au-delà de ce qui a été ramassé reste signalé au lieu de disparaître', async () => {
+    const { stockParCalibre, manquesParCalibre } = await import('../../../src/lib/calculs/calibres')
+    const produits = [{ id: 'p-oeufs', nom: 'Œufs', type: 'vente' as const, unite: 'plaque' as const, actif: true }]
+    const boxes2 = [{ numero: 1, ouvrier_id: null, calibre: 'gros' as const }, { numero: 2, ouvrier_id: null, calibre: 'petit' as const }]
+    const pontes = [ponte('b3', '2026-10-30', { oeufs_collectes: 300 }), ponte('b4', '2026-10-30', { oeufs_collectes: 300 })]
+    const depart = { date: '2026-10-29', oeufs: 600, par_calibre: { gros: 300, petit: 300 } }
+    const vente = { id: 'v', date: '2026-10-31', type: 'vente' as const, client_id: 'c', produit_id: 'p-oeufs', quantite: 25, prix_unitaire: 2000, montant: 0, montant_paye: 0, oeufs_par_unite: 30, calibre: 'gros' as const }
+    const d = { pontes, transactions: [vente], produits, depart, bandes: BANDES, boxes: boxes2 }
+    expect(stockParCalibre(d).gros).toBeUndefined()
+    expect(manquesParCalibre(d)).toEqual({ gros: 750 - 600 })
+  })
 })

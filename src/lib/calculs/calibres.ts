@@ -40,9 +40,26 @@ export function auProrata(total: number, poids: Partial<Record<CleCalibre, numbe
  * − ventes de chaque calibre. Les ventes sans calibre se prennent sur les non classés ; s'il n'y en a plus,
  * elles sont retirées des autres calibres au prorata, pour que le total reste juste.
  */
-export function stockParCalibre({ pontes, transactions, produits, depart, bandes, boxes }: {
-  pontes: Ponte[]; transactions: Transaction[]; produits: Produit[]; depart: StockDepart; bandes: Bande[]; boxes: BoxFerme[]
-}): Partial<Record<CleCalibre, number>> {
+type DonneesStock = { pontes: Ponte[]; transactions: Transaction[]; produits: Produit[]; depart: StockDepart; bandes: Bande[]; boxes: BoxFerme[] }
+
+export function stockParCalibre(donnees: DonneesStock): Partial<Record<CleCalibre, number>> {
+  const s = soldesCalibres(donnees)
+  for (const k of ORDRE_CLES) if ((s[k] ?? 0) <= 0) delete s[k]
+  return s
+}
+
+/**
+ * Calibres où l'on a noté plus d'œufs vendus que ramassés depuis l'inventaire (en œufs manquants).
+ * Signe d'une vente en double ou notée dans le mauvais calibre, ou d'un inventaire à refaire.
+ */
+export function manquesParCalibre(donnees: DonneesStock): Partial<Record<Calibre, number>> {
+  const s = soldesCalibres(donnees)
+  const m: Partial<Record<Calibre, number>> = {}
+  for (const c of CALIBRES) if ((s[c] ?? 0) < 0) m[c] = -s[c]!
+  return m
+}
+
+function soldesCalibres({ pontes, transactions, produits, depart, bandes, boxes }: DonneesStock): Partial<Record<CleCalibre, number>> {
   const s: Partial<Record<CleCalibre, number>> = {}
   const ajouter = (k: CleCalibre, n: number) => { s[k] = (s[k] ?? 0) + n }
   const comptes = depart.par_calibre ?? {}
@@ -61,7 +78,6 @@ export function stockParCalibre({ pontes, transactions, produits, depart, bandes
     for (const c of CALIBRES) if (retrait[c]) s[c] = (s[c] ?? 0) - retrait[c]!
     s.autre = 0
   }
-  for (const k of ORDRE_CLES) if ((s[k] ?? 0) <= 0) delete s[k]
   return s
 }
 
